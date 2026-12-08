@@ -39,7 +39,7 @@ import {
 } from './screen.js'
 import { createWriteStream, existsSync, readdirSync, statSync } from 'node:fs'
 import { createHash } from 'node:crypto'
-import { mkdir, open, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, sep } from 'node:path'
 import { Readable, Transform } from 'node:stream'
@@ -447,8 +447,12 @@ export function mergeRetranscribeTexts(texts) {
 const importAudioJobs = new Map()
 /** 导入文件体积上限：2 GB（ffmpeg 只解音频轨，几小时会议视频通常远小于它）。 */
 export const IMPORT_MAX_BYTES = 2 * 1024 * 1024 * 1024
-/** 切片长度：本地引擎 90 秒；云端一句话识别单次 ≤60 秒（腾讯/阿里），取 55 秒。 */
-const IMPORT_LOCAL_SLICE_SECONDS = 90
+/**
+ * 切片长度：本地引擎 30 秒——切片同时是「句段」，说话人分离只能按段打标签，
+ * 90 秒一段会把两个人合到同一段里，30 秒和录音转写的粒度一致。
+ * 云端一句话识别单次 ≤60 秒（腾讯/阿里），取 55 秒（少发几次请求，节省网络与配额）。
+ */
+const IMPORT_LOCAL_SLICE_SECONDS = 30
 const IMPORT_CLOUD_SLICE_SECONDS = 55
 /** 临时文件名前缀；正常结束即删，进程被杀留下的由启动时 sweep 清理。 */
 const IMPORT_TEMP_PREFIX = '.import-'
@@ -654,11 +658,19 @@ async function transcribeWavBytes({ deps, store, bytes, language, providerId, lo
   }
 }
 
-/** 后台跑一次文件导入：转码 → 按片识别 → 把转写写进会议。 */
-async function runImportAudioJob({ deps, store, meetingId, sourcePath, logger }) {
+/**
+ * 后台跑一次文件导入：转码 → 按片识别 → 转写 + 音频写进会议 → 自动按发音区分说话人。
+ *
+ * 音频会**保留**为会议媒体（16kHz 单声道 WAV，和录音一致）：
+ * 「重新分离说话人」「按说话人切句」「整段重转写」都要读这个文件。
+ * 转写完成后自动跑一次声纹分离（relabel 模式，不重写文字），
+ * 这样导入的会议也会像录音一样带 S1/S2。
+ */
+async function runImportAudioJob({ deps, store, meetingId, sourcePath, sourceName, logger }) {
   const job = importAudioJobs.get(meetingId)
   const directory = dirname(sourcePath)
   const wavPath = join(directory, `${IMPORT_TEMP_PREFIX}${Date.now()}-${Math.random().toString(36).slice(2, 8)}.wav`)
+  let audioPath = null
   try {
     if (job === undefined) return
     job.stage = 'converting'
@@ -674,24 +686,73 @@ async function runImportAudioJob({ deps, store, meetingId, sourcePath, logger })
     const slices = planRetranscribeSlices(layout.samples, layout.sampleRate, sliceSeconds)
     job.total = slices.length
     logger?.info?.(`meeting-minutes: import ${meetingId} decoding done (${job.seconds}s, ${job.total} slices)`)
-    const texts = []
+    const rows = []
     for (const slice of slices) {
       if (store.get(meetingId) === null) throw new Error('这场会议已被删除，导入已停止')
       const wav = await readWavSlice(wavPath, layout, slice.startFrame, slice.endFrame)
       const result = await transcribeWavBytes({ deps, store, bytes: wav, logger })
       const text = String(result?.text ?? '').replace(/\s+/g, ' ').trim()
-      if (text !== '') texts.push(text)
+      // 每片都留成一段（带起点时间）：声纹分离靠 `at` 把 S1/S2 回填到每一段。
+      if (text !== '') rows.push({ speaker: '', text, at: slice.at })
       job.done += 1
-      job.chars = mergeRetranscribeTexts(texts).length
+      job.chars = mergeRetranscribeTexts(rows.map((row) => row.text)).length
     }
-    const text = mergeRetranscribeTexts(texts)
+    const text = mergeRetranscribeTexts(rows.map((row) => row.text))
     if (text === '') throw new Error('没有识别到文字，请确认音频中有清晰语音，或改用文本导入')
-    await store.patch(meetingId, { transcript: text, transcriptSeconds: Math.round(seconds) })
+
+    // 音频落盘：与录音上传同样的 16kHz 单声道 WAV，供后续说话人分离/重转写复用。
+    const stem = String(sourceName ?? '').replace(/\.[^.]+$/, '').trim() || '导入音频'
+    const audioName = safeMediaName(stem + '.wav', '导入音频.wav')
+    audioPath = join(directory, audioName)
+    await rename(wavPath, audioPath)
+    const audioInfo = await stat(audioPath)
+    const current = store.get(meetingId)
+    if (current === null) throw new Error('这场会议已被删除，导入已停止')
+    const previous = Array.isArray(current.media) ? current.media : []
+    const media = [
+      ...previous.filter((item) => item !== null && item !== undefined && item.kind !== 'audio'),
+      {
+        kind: 'audio',
+        name: audioName,
+        path: audioPath,
+        bytes: audioInfo.size,
+        seconds: Math.round(seconds),
+        savedAt: new Date().toISOString(),
+        imported: true,
+      },
+    ]
+    await store.patch(meetingId, {
+      transcript: text,
+      transcriptSegments: rows,
+      transcriptSeconds: Math.round(seconds),
+      media,
+    })
     job.chars = text.length
     job.status = 'done'
     job.stage = 'done'
     job.finishedAt = Date.now()
-    logger?.info?.(`meeting-minutes: import ${meetingId} done (${job.chars} chars, ${job.total} slices)`)
+    job.audioName = audioName
+    logger?.info?.(`meeting-minutes: import ${meetingId} done (${job.chars} chars, ${job.total} slices, audio ${Math.round(audioInfo.size / 1048576)}MB)`)
+
+    // 首次转写默认跑完整整理（按说话人切句 + 整理稿）；设置里关掉 autoEnhance 才退回旧行为。
+    try {
+      const settingsNow = store.settings
+      if (settingsNow?.autoEnhance !== false) {
+        startEnhanceJob({ deps, store, meetingId, logger, reason: 'import' })
+        logger?.info?.(`meeting-minutes: import ${meetingId} auto enhance started`)
+      } else {
+        const diarizationReady = deps.paraformer !== undefined && deps.paraformer !== null
+          && deps.paraformer.diarizationAvailable?.() === true
+        if (settingsNow?.diarize !== false && diarizationReady) {
+          startDiarizeJob({ deps, store, meetingId, audioPath, logger, mode: 'relabel', reason: 'import' })
+          logger?.info?.(`meeting-minutes: import ${meetingId} auto diarization started`)
+        } else if (settingsNow?.diarize !== false) {
+          job.note = '说话人分离模型未就绪，未自动区分说话人（可在设置 → 模型配置里下载）'
+        }
+      }
+    } catch (error) {
+      logger?.warn?.('meeting-minutes: import auto enhance start failed: ' + (error instanceof Error ? error.message : String(error)))
+    }
   } catch (error) {
     if (job !== undefined) {
       job.status = 'failed'
@@ -699,11 +760,302 @@ async function runImportAudioJob({ deps, store, meetingId, sourcePath, logger })
       job.error = error instanceof Error ? error.message : String(error)
       job.finishedAt = Date.now()
     }
+    // 失败时不留下半截音频文件。
+    if (audioPath !== null) await rm(audioPath, { force: true }).catch(() => { })
     logger?.warn?.(`meeting-minutes: import failed: ${error instanceof Error ? error.message : String(error)}`)
   } finally {
     await rm(wavPath, { force: true }).catch(() => { })
     await rm(sourcePath, { force: true }).catch(() => { })
   }
+}
+
+/* ── 整理稿：LLM 只补标点/断句、删语气词与重复；另存一份，原文不动 ───────── */
+/** 进行中的整理稿任务：meetingId → { status, stage, done, total, chars, changed, fallback, error, note } */
+const polishJobs = new Map()
+
+/** 原文变化后整理稿即失效：清空另存的整理稿字段（下次重新整理）。 */
+function clearedPolishPatch() {
+  return { polishedTranscript: '', polishedSegments: [], polishedAt: '', polishedModel: '' }
+}
+
+/** 统计汉字个数：用于判断 LLM 纠错是否把转写截断/大幅删短。 */
+function countHanzi(text) {
+  const matches = String(text ?? '').match(/[\u4e00-\u9fff]/g)
+  return matches === null ? 0 : matches.length
+}
+
+/**
+ * 后台生成整理稿。
+ *
+ * - 输入是 meeting.transcriptSegments（保留说话人 + 时间戳），逐段整理后另存为
+ *   polishedSegments / polishedTranscript，**不覆盖** transcript；
+ * - 模型只允许「删汉字 + 加标点」，每段校验汉字子序列，改字就回退原文；
+ * - 进度按已处理的段数上报，前端可显示「已整理 X/Y 段」。
+ */
+async function runPolishJob({ deps, store, meetingId, logger }) {
+  const job = polishJobs.get(meetingId)
+  if (job === undefined) return
+  try {
+    const meeting = store.get(meetingId)
+    if (meeting === null) throw new Error('这场会议已被删除')
+    const summarizer = deps.summarizer
+    if (summarizer === undefined || summarizer === null || typeof summarizer.polishSegments !== 'function') {
+      throw new Error('模型服务不可用，无法生成整理稿')
+    }
+    const settingsNow = store.settings
+    let segments = Array.isArray(meeting.transcriptSegments) ? meeting.transcriptSegments : []
+    if (segments.length === 0) {
+      // 没有分段（纯文本导入 / 早期会议）：按行造伪分段，只整理文字，不显示时间轴。
+      const lines = String(meeting.transcript ?? '').split('\n').map((line) => line.trim()).filter((line) => line !== '')
+      if (lines.length === 0) throw new Error('这场会议还没有转写文本，无法生成整理稿')
+      segments = lines.map((text) => ({ speaker: '', text, at: 0 }))
+      job.note = '这场会议没有分段/时间戳，整理稿按行生成'
+    }
+    job.stage = 'polishing'
+    job.total = segments.length
+    const result = await summarizer.polishSegments(segments, {
+      selection: store.summaryModel,
+      custom: settingsNow?.summary?.mode === 'custom' ? settingsNow.summary.custom : null,
+      onProgress: (progress) => {
+        job.done = Number(progress?.done) || job.done
+        job.total = Number(progress?.total) || job.total
+      },
+    })
+    const polishedSegments = (Array.isArray(result?.segments) ? result.segments : []).map((segment) => ({
+      speaker: typeof segment?.speaker === 'string' ? segment.speaker : '',
+      at: Math.max(0, Math.round(Number(segment?.at) || 0)),
+      text: String(segment?.text ?? ''),
+    }))
+    const polishedTranscript = buildTranscriptFromSegments(polishedSegments, { mergeSpeakerTurns: true })
+    const route = typeof summarizer.describeRoute === 'function' ? summarizer.describeRoute(store.summaryModel) : null
+    const modelLabel = route !== null && route !== undefined && route.provider !== null
+      ? String(route.provider) + '/' + String(route.model ?? '')
+      : ''
+    await store.patch(meetingId, {
+      polishedTranscript,
+      polishedSegments,
+      polishedAt: new Date().toISOString(),
+      polishedModel: modelLabel,
+    })
+    job.status = 'done'
+    job.stage = 'done'
+    job.chars = polishedTranscript.length
+    job.changed = Number(result?.changed) || 0
+    job.fallback = Number(result?.fallback) || 0
+    job.finishedAt = Date.now()
+    const fallbackNote = job.fallback > 0 ? '；其中 ' + String(job.fallback) + ' 段模型改动过大，已保留原文' : ''
+    job.note = (job.note === null ? '' : job.note + '；') + '已整理 ' + String(job.total) + ' 段' + fallbackNote
+    logger?.info?.(`meeting-minutes: polish done (${job.total} segments, changed ${job.changed}, fallback ${job.fallback})`)
+  } catch (error) {
+    job.status = 'error'
+    job.stage = 'error'
+    job.error = error instanceof Error ? error.message : String(error)
+    job.finishedAt = Date.now()
+    logger?.warn?.('meeting-minutes: polish failed: ' + job.error)
+  }
+}
+
+/* ── 一键「重新转写」：按说话人切句（含重识别）→ 整理稿；失败回退重转写+分离 ──
+ *
+ * 用户侧原来要按顺序点四个按钮：整段重转写 → 重新分离说话人 → 按说话人切句 → 整理原文。
+ * 每一步都会覆盖/清空上一步的结果，既慢又容易点错顺序。这里合并成一个后台流水线：
+ *   ① 有音频 + 模型就绪：直接跑「按说话人切句」（splitTurns：声纹分离 + 逐回合重识别，
+ *      一次得到「谁说的 + 说了什么」；失败时回退到 整段重转写 → 重新分离说话人）；
+ *   ② 有总结模型：生成整理稿（补标点/去语气词，原文另存）。
+ * 首次转写（导入音频 / 停止录音）默认自动跑同一套流程，由设置 `autoEnhance` 控制。
+ */
+const enhanceJobs = new Map()
+
+/** 建一个声纹分离任务条目（流水线内部用，直接 await runDiarizeJob）。 */
+function createDiarizeJobEntry({ meetingId, mode = 'relabel', reason = 'enhance', forcedSpeakers = 0 }) {
+  const job = {
+    status: 'running',
+    stage: 'starting',
+    mode: mode === 'turns' ? 'turns' : 'relabel',
+    speakers: 0,
+    forcedSpeakers: Number(forcedSpeakers) > 0 ? Math.round(Number(forcedSpeakers)) : 0,
+    reason,
+    error: null,
+    note: null,
+    startedAt: Date.now(),
+  }
+  diarizeJobs.set(meetingId, job)
+  return job
+}
+
+function createRetranscribeJobEntry(meetingId) {
+  const job = { status: 'running', done: 0, total: 0, chars: 0, error: null, note: null, startedAt: Date.now() }
+  retranscribeJobs.set(meetingId, job)
+  return job
+}
+
+function createPolishJobEntry(meetingId) {
+  const job = {
+    status: 'running',
+    stage: 'polishing',
+    done: 0,
+    total: 0,
+    chars: 0,
+    changed: 0,
+    fallback: 0,
+    error: null,
+    note: null,
+    startedAt: Date.now(),
+  }
+  polishJobs.set(meetingId, job)
+  return job
+}
+
+/** 后台跑「重新转写」完整流水线。`speakerCount > 0` 时按指定人数做按说话人切句（用于人数不对时一键修正）。 */
+async function runEnhanceJob({ deps, store, meetingId, logger, reason = 'manual', speakerCount = 0 }) {
+  const job = enhanceJobs.get(meetingId)
+  if (job === undefined) return
+  const forcedSpeakers = Number(speakerCount) > 0 ? Math.round(Number(speakerCount)) : 0
+  const notes = []
+  try {
+    const meeting = store.get(meetingId)
+    if (meeting === null) throw new Error('这场会议已被删除')
+    const audioEntry = (Array.isArray(meeting.media) ? meeting.media : [])
+      .find((item) => item !== null && item !== undefined && item.kind === 'audio'
+        && typeof item.path === 'string' && existsSync(item.path))
+    const audioPath = audioEntry === undefined ? null : audioEntry.path
+    const paraformerReady = deps.paraformer !== undefined && deps.paraformer !== null
+      && deps.paraformer.available?.() === true
+    const diarizationReady = deps.paraformer !== undefined && deps.paraformer !== null
+      && deps.paraformer.diarizationAvailable?.() === true
+    const settingsNow = store.settings
+    const wantSpeaker = settingsNow?.diarize !== false && diarizationReady
+    const wantPolish = deps.summarizer !== undefined && deps.summarizer !== null
+      && typeof deps.summarizer.polishSegments === 'function'
+    const runDiarizeStep = async (mode, forced = 0) => {
+      const entry = createDiarizeJobEntry({ meetingId, mode, reason: 'enhance', forcedSpeakers: forced })
+      await runDiarizeJob({ deps, store, meetingId, audioPath, logger, mode, speakers: forced })
+      return entry
+    }
+    const runRetranscribeStep = async () => {
+      const entry = createRetranscribeJobEntry(meetingId)
+      await runRetranscribeJob({ deps, store, meetingId, audioPath, logger })
+      return entry
+    }
+    const runPolishStep = async () => {
+      const entry = createPolishJobEntry(meetingId)
+      await runPolishJob({ deps, store, meetingId, logger })
+      return entry
+    }
+
+    if (audioPath !== null && paraformerReady && wantSpeaker) {
+      job.stage = '正在按说话人切句（声纹分离 + 逐回合重识别）…'
+      const turns = await runDiarizeStep('turns', forcedSpeakers)
+      const turnsSpeakers = Number(turns?.speakers) || 0
+      // 切句模式也可能过度分割：说话人被拆成几十个 → 每段只有一两秒，重识别会丢上下文/漏词。
+      // 这时改用「整段重转写（30 秒切片）+ 重新分离说话人」，保证文字完整，标签再用人数修正。
+      // 用户已指定人数（speakerCount）时不再自动回退，按用户指定的人数切句。
+      const overSegmented = forcedSpeakers === 0 && turnsSpeakers > DIARIZE_WARN_SPEAKERS
+      if (turns?.status === 'error' || overSegmented) {
+        notes.push(overSegmented
+          ? '按说话人切句分出 ' + String(turnsSpeakers) + ' 位说话人（疑似过度分割），已改用整段重转写；可在原文卡片按实际人数重跑'
+          : '按说话人切句未成功，已回退到整段重转写')
+        if (paraformerReady) {
+          job.stage = '正在整段重转写（回退方案）…'
+          await runRetranscribeStep()
+        }
+        if (wantSpeaker) {
+          job.stage = '正在重新分离说话人（回退方案）…'
+          await runDiarizeStep('relabel')
+        }
+      } else if (typeof turns?.note === 'string' && turns.note !== '') {
+        notes.push(turns.note)
+      }
+    } else if (audioPath !== null && paraformerReady) {
+      job.stage = '正在整段重转写…'
+      await runRetranscribeStep()
+      if (wantSpeaker) {
+        job.stage = '正在重新分离说话人…'
+        await runDiarizeStep('relabel')
+      }
+    }
+    // 转写纠错：默认仍在流水线里跑（reviewCorrections=true 时只生成待审阅对比，不直接改原文）。
+    if (settingsNow?.correctTranscript !== false
+      && deps.summarizer !== undefined && typeof deps.summarizer.correctTranscript === 'function') {
+      job.stage = '正在做转写纠错（错别字/人名/术语）…'
+      try {
+        const current = store.get(meetingId)
+        const transcript = String(current?.transcript ?? '')
+        if (transcript.trim() !== '') {
+          const correctionContext = buildCorrectionContext(store.snapshot().meetings, current)
+          const corrected = await deps.summarizer.correctTranscript(current, {
+            selection: store.summaryModel,
+            terms: effectiveTerms(settingsNow),
+            notes: effectiveCorrectionNotes(settingsNow),
+            // 直接按「书面化」整理：删语气词/口头禅，让默认显示的转写本身更干净。
+            style: 'polish',
+            context: correctionContext,
+            custom: settingsNow.summary.mode === 'custom' ? settingsNow.summary.custom : null,
+          })
+          // 纠错直接生效（不再让用户逐句确认）；只做安全阀：输出汉字明显变短时视为截断、保留原转写。
+          const originalHanzi = countHanzi(transcript)
+          const correctedHanzi = countHanzi(corrected)
+          if (originalHanzi > 0 && correctedHanzi < Math.max(80, Math.round(originalHanzi * 0.6))) {
+            notes.push('纠错结果明显变短，已保留原转写')
+            logger?.warn?.('meeting-minutes: correction output too short (' + String(correctedHanzi) + ' vs ' + String(originalHanzi) + ' hanzi); keeping original')
+          } else if (corrected !== transcript) {
+            await store.patch(meetingId, { transcript: corrected, correction: null, ...clearedPolishPatch() })
+            logger?.info?.('meeting-minutes: transcript corrected by LLM (auto-applied)')
+          }
+        }
+      } catch (error) {
+        notes.push('转写纠错未完成：' + (error instanceof Error ? error.message : String(error)))
+        logger?.warn?.('meeting-minutes: enhance correction failed: ' + String(error instanceof Error ? error.message : error))
+      }
+    }
+    if (wantPolish) {
+      job.stage = '正在生成整理稿（补标点 / 去语气词）…'
+      const polished = await runPolishStep()
+      if (polished?.status === 'error' && typeof polished.error === 'string') notes.push('整理稿：' + polished.error)
+    }
+    const current = store.get(meetingId)
+    const finalText = String(current?.transcript ?? '')
+    if (finalText.trim() === '') throw new Error('重新转写后没有可用文本，已保留原来的会议内容')
+    job.status = 'done'
+    job.stage = 'done'
+    job.chars = finalText.length
+    if (notes.length === 0 && audioPath === null && !wantPolish) {
+      job.note = '没有可执行的整理步骤（缺少音频或模型），已保留原转写'
+    } else {
+      job.note = notes.length > 0 ? notes.join('；') : '已完成：按说话人切句 + 整理稿'
+    }
+    job.finishedAt = Date.now()
+    logger?.info?.(`meeting-minutes: enhance ${meetingId} done (${job.chars} chars, reason ${reason})`)
+  } catch (error) {
+    job.status = 'error'
+    job.stage = 'error'
+    job.error = error instanceof Error ? error.message : String(error)
+    job.finishedAt = Date.now()
+    logger?.warn?.('meeting-minutes: enhance failed: ' + job.error)
+  }
+}
+
+/** 启动一次「重新转写」流水线；同一会议同时只跑一个。 */
+function startEnhanceJob({ deps, store, meetingId, logger, reason = 'manual', speakerCount = 0 }) {
+  const running = enhanceJobs.get(meetingId)
+  if (running !== undefined && running.status === 'running') return running
+  const forcedSpeakers = Number(speakerCount) > 0 ? Math.round(Number(speakerCount)) : 0
+  const job = {
+    status: 'running',
+    stage: forcedSpeakers > 0 ? '准备中（按 ' + String(forcedSpeakers) + ' 人切句）…' : '准备中…',
+    reason,
+    speakerCount: forcedSpeakers,
+    done: 0,
+    total: 0,
+    chars: 0,
+    error: null,
+    note: null,
+    startedAt: Date.now(),
+    finishedAt: 0,
+  }
+  enhanceJobs.set(meetingId, job)
+  void runEnhanceJob({ deps, store, meetingId, logger, reason, speakerCount: forcedSpeakers })
+  return job
 }
 
 /** 进程被杀会留下临时文件；启动时清掉 6 小时前的残留（长任务保护期）。 */
@@ -745,6 +1097,32 @@ const diarizeChildren = new Map()
 const DIARIZE_MAX_MS = 30 * 60 * 1000
 /** 自动聚类超过这个人数基本是远场过度分割，界面会提示可指定人数重试。 */
 const DIARIZE_WARN_SPEAKERS = 12
+/** 自动聚类崩溃（分出几十上百人）时，改为按这个固定人数重跑。 */
+const DIARIZE_FALLBACK_CLUSTERS = 6
+
+/**
+ * 决定「自动分离崩溃」时怎么补救（纯函数，方便单测）。
+ *
+ * 背景：pyannote 自动聚类在远场/抢话/长音频上会过度分割（实测 65 分钟会议分出 213 人），
+ * 而且这种情况下声纹质量往往也不可用，原来的「4/3 人优选」不会触发。
+ *
+ * @param options - `{ requestedClusters, cachedSpeakers, autoSpeakers, warnSpeakers }`。
+ * @returns `{ clusters, note, retry6 }`
+ *   - clusters：>0 表示跳过自动聚类、直接按这个人数跑（上次缓存就是崩溃结果时）；
+ *   - note：给任务状态用的中文说明；
+ *   - retry6：自动模式下先跑自动聚类，若结果超过 warnSpeakers 再按 6 人重跑。
+ */
+export function planDiarizeFallback({ requestedClusters = 0, cachedSpeakers = 0, autoSpeakers = false, warnSpeakers = DIARIZE_WARN_SPEAKERS } = {}) {
+  const warn = Number(warnSpeakers) > 0 ? Number(warnSpeakers) : DIARIZE_WARN_SPEAKERS
+  if (Number(requestedClusters) === 0 && Number(cachedSpeakers) > warn) {
+    return {
+      clusters: DIARIZE_FALLBACK_CLUSTERS,
+      note: '上次自动分离结果异常（' + String(cachedSpeakers) + ' 位说话人），已按 ' + String(DIARIZE_FALLBACK_CLUSTERS) + ' 人重新分离',
+      retry6: false,
+    }
+  }
+  return { clusters: 0, note: '', retry6: autoSpeakers === true }
+}
 /** 声纹分离结果缓存目录：同一段音频（路径+大小+mtime 相同）重试时直接复用，避免每次再等十分钟。 */
 const DIARIZE_CACHE_DIR = join(homedir(), '.dsh', 'storages', 'meeting-minutes-diarize-cache')
 
@@ -1021,6 +1399,7 @@ async function runRetranscribeJob({ deps, store, meetingId, audioPath, logger })
       transcript: merged,
       transcriptSegments: rows.map((row) => ({ speaker: '', text: row.text, at: row.at })),
       transcriptSeconds: Math.round(samples.length / rate),
+      ...clearedPolishPatch(),
     })
     job.status = 'done'
     job.chars = mergedChars
@@ -1055,6 +1434,7 @@ async function applyDiarizeLines({ store, meetingId, lines, speakers, job, logge
   await store.patch(meetingId, {
     transcriptSegments: relabeled,
     transcript: buildTranscriptFromSegments(relabeled, { mergeSpeakerTurns: true }),
+    ...clearedPolishPatch(),
   })
   job.status = 'done'
   job.stage = 'done'
@@ -1120,7 +1500,7 @@ export async function applyTurnLines({ store, meetingId, lines, speakers, job, l
     throw new Error('按说话人切句后文本明显变少（' + String(rebuilt.length) + ' < ' + String(minChars) + ' 字），已保留原转写；可稍后重试或改用「重新分离说话人」')
   }
   const transcriptSegments = rows.map((row) => ({ speaker: row.speaker, text: row.text, at: Math.round(row.start) }))
-  await store.patch(meetingId, { transcript: rebuilt, transcriptSegments })
+  await store.patch(meetingId, { transcript: rebuilt, transcriptSegments, ...clearedPolishPatch() })
   job.status = 'done'
   job.stage = 'done'
   job.speakers = Number(speakers) || [...new Set(rows.map((row) => row.speaker).filter(Boolean))].length
@@ -1241,7 +1621,12 @@ async function runDiarizeJob({ deps, store, meetingId, audioPath, logger, speake
     }
     // 先查缓存：同一段音频算过一次就直接复用（自动/相同人数才复用，指定人数不同则重算）。
     const cached = await readDiarizeCache(audioPath)
-    const cachedMatch = cached !== null && (Number(speakers) === 0 || Number(cached.numClusters) === Number(speakers))
+    const cachedSpeakers = Number(cached?.speakers) || 0
+    // 缓存里如果是一次「自动聚类崩溃」的结果（实测 65 分钟会议分出 213 人），不能直接复用：
+    // 否则点一次「重新分离说话人」会在几秒内把几十个错误标签又回填一遍。
+    const cachedOverSegmented = cached !== null && Number(speakers) === 0 && cachedSpeakers > DIARIZE_WARN_SPEAKERS
+    const cachedMatch = cached !== null && !cachedOverSegmented
+      && (Number(speakers) === 0 || Number(cached.numClusters) === Number(speakers))
     if (cachedMatch) {
       job.stage = 'cached'
       try {
@@ -1280,10 +1665,46 @@ async function runDiarizeJob({ deps, store, meetingId, audioPath, logger, speake
     const requestedClusters = Number(speakers) > 0 ? Math.round(Number(speakers)) : 0
     const autoSpeakers = requestedClusters === 0 && !splitTurns
       && store.settings?.diarizeAutoSpeakers !== false
-    let usedClusters = requestedClusters
-    let parsed = await runDiarizeWorkerOnce({ audioPath, models, numClusters: requestedClusters, splitTurns, job, logger, meetingId })
+    const fallbackPlan = planDiarizeFallback({ requestedClusters, cachedSpeakers, autoSpeakers })
+    let usedClusters = fallbackPlan.clusters > 0 ? fallbackPlan.clusters : requestedClusters
+    let autoRetryNote = fallbackPlan.note
+    // 上次缓存是「自动聚类崩溃」的结果：不再重跑自动聚类，直接按 6 人重算。
+    if (fallbackPlan.clusters > 0) {
+      logger?.info?.('meeting-minutes: cached diarization over-segmented (' + String(cachedSpeakers) + ' speakers); retrying with ' + String(fallbackPlan.clusters) + ' clusters')
+    }
+    let parsed = await runDiarizeWorkerOnce({
+      audioPath,
+      models,
+      numClusters: usedClusters > 0 ? usedClusters : requestedClusters,
+      splitTurns,
+      job,
+      logger,
+      meetingId,
+    })
+    const firstSpeakers = Number(parsed?.speakers) || 0
+    // 自动聚类崩溃保护：远场/抢话时 pyannote 可能分出上百个「说话人」（实测 213 个）。
+    // 这种情况下声纹质量通常也不可用，原来的「4/3 人优选」不会触发，所以这里无条件
+    // 按 6 人重跑一次，避免把 200+ 个标签回填进原文。
+    if (autoSpeakers && usedClusters === 0 && firstSpeakers > DIARIZE_WARN_SPEAKERS) {
+      logger?.warn?.('meeting-minutes: diarize auto over-segmented (' + String(firstSpeakers) + ' speakers); retrying with 6 clusters')
+      job.stage = 'diarizing 6 人（自动结果异常，重试）'
+      try {
+        const retry = await runDiarizeWorkerOnce({ audioPath, models, numClusters: 6, splitTurns, job, logger, meetingId })
+        const retrySpeakers = Number(retry?.speakers) || 0
+        if (retrySpeakers > 0 && retrySpeakers <= DIARIZE_WARN_SPEAKERS) {
+          parsed = retry
+          usedClusters = 6
+          autoRetryNote = '自动分离结果异常（' + String(firstSpeakers) + ' 位说话人），已按 6 人重新分离'
+          logger?.info?.('meeting-minutes: diarize retried with 6 clusters -> ' + String(retrySpeakers) + ' speakers')
+        } else {
+          logger?.warn?.('meeting-minutes: diarize retry with 6 clusters still unusual (' + String(retrySpeakers) + ' speakers)')
+        }
+      } catch (error) {
+        logger?.warn?.('meeting-minutes: diarize 6-cluster retry failed: ' + String(error instanceof Error ? error.message : error))
+      }
+    }
     // 自动人数优选：首档是自动聚类；若明显过分割（>4 人），补跑 4/3 人档，按声纹质量选最优。
-    if (autoSpeakers && parsed.quality !== null && parsed.quality !== undefined
+    if (autoSpeakers && usedClusters === 0 && parsed.quality !== null && parsed.quality !== undefined
       && Number(parsed.quality.embedded) > 0 && Number(parsed.quality.speakers) > 4) {
       const candidates = [{ parsed, numClusters: 0 }]
       for (const forced of [4, 3]) {
@@ -1306,6 +1727,11 @@ async function runDiarizeJob({ deps, store, meetingId, audioPath, logger, speake
       }
     }
     const rawLines = Array.isArray(parsed.lines) ? parsed.lines : []
+    // 最后一道保护：自动模式 + 6 人重跑也没救回来（仍然 >12 人）时，不要把几百个标签
+    // 回填进原文，直接报错保留原转写，让用户指定 4/6 人再试。
+    if (autoSpeakers && usedClusters === 0 && Number(parsed?.speakers) > DIARIZE_WARN_SPEAKERS) {
+      throw new Error('说话人分离结果异常（' + String(Number(parsed.speakers)) + ' 位说话人，明显过度分割）；已保留原转写，请在「重新分离说话人」里指定 4/6 人重试')
+    }
     // 相近音色二次合并：用每个说话人的声纹质心，把同一个人被拆开的簇合回去。
     const mergedPayload = mergeDiarizePayload({ lines: rawLines, centers: parsed.speakerEmbeddings, settings: store.settings })
     const lines = mergedPayload.lines
@@ -1317,6 +1743,7 @@ async function runDiarizeJob({ deps, store, meetingId, audioPath, logger, speake
     if (splitTurns) {
       await applyTurnLines({ store, meetingId, lines, speakers: job.speakers || parsed.speakers, job, logger })
       if (job.merge !== undefined && job.merge !== null) job.note = String(job.note ?? '') + '（' + describeMerge(job.merge) + '）'
+      if (autoRetryNote !== '') job.note = String(job.note ?? '') + '（' + autoRetryNote + '）'
       // 缓存里同时保存「回合区间」与「带文本的逐句结果」，下次切句可直接复用。
       // 注意：缓存的是**合并前**的原始簇 + 质心，这样以后改阈值也能直接复用缓存重新合并。
       await writeDiarizeCache(audioPath, {
@@ -1336,6 +1763,7 @@ async function runDiarizeJob({ deps, store, meetingId, audioPath, logger, speake
       speakers: job.speakers || parsed.speakers,
       job,
       logger,
+      noteSuffix: autoRetryNote === '' ? '' : '（' + autoRetryNote + '）',
     })
     if (job.merge !== undefined && job.merge !== null) job.note = String(job.note ?? '') + '（' + describeMerge(job.merge) + '）'
     // 记住这次结果，重试时直接复用（指定人数不同则走重新计算）。同样缓存合并前的原始簇。
@@ -1354,6 +1782,8 @@ async function runDiarizeJob({ deps, store, meetingId, audioPath, logger, speake
       logger?.warn?.('meeting-minutes: diarize failed: ' + job.error)
     }
   } finally {
+    // 结束时间：/state 只把「正在跑 / 5 分钟内结束」的任务发给前端（状态条与完成提示）。
+    if (job.status !== 'running' && !Number(job.finishedAt)) job.finishedAt = Date.now()
     if (child !== null) {
       diarizeChildren.delete(meetingId)
       try { child.kill() } catch { /* already exited */ }
@@ -1389,6 +1819,31 @@ function startDiarizeJob({ deps, store, meetingId, audioPath, logger, speakers =
   return job
 }
 
+/**
+ * 把后台任务压成前端够用的小对象。
+ * 只暴露「正在跑」或 5 分钟内结束的任务：前端据此显示后台状态条、完成提示，
+ * 过期后自动消失，不会让 /state 越来越重。
+ */
+function projectBackgroundJob(job, extra = {}) {
+  if (job === null || job === undefined) return null
+  const running = job.status === 'running'
+  const finishedAt = Number(job.finishedAt) || 0
+  if (!running && !(finishedAt > 0 && Date.now() - finishedAt < 5 * 60 * 1000)) return null
+  return {
+    status: job.status,
+    stage: typeof job.stage === 'string' ? job.stage : '',
+    done: Number(job.done) || 0,
+    total: Number(job.total) || 0,
+    chars: Number(job.chars) || 0,
+    seconds: Number(job.seconds) || 0,
+    startedAt: Number(job.startedAt) || 0,
+    finishedAt: finishedAt || 0,
+    error: typeof job.error === 'string' && job.error !== '' ? job.error : null,
+    note: typeof job.note === 'string' && job.note !== '' ? job.note : null,
+    ...extra,
+  }
+}
+
 /** Build the `/state` payload the panel renders. */
 export async function buildState(deps) {
   const { store, asr, summarizer, calendar, autoIngest } = deps
@@ -1405,7 +1860,40 @@ export async function buildState(deps) {
   const diarizationReady = deps.paraformer !== undefined && deps.paraformer !== null
     ? deps.paraformer.diarizationAvailable()
     : false
-  const meetings = sortMeetings(store.snapshot().meetings).map((meeting) => projectMeeting(meeting))
+  const meetings = sortMeetings(store.snapshot().meetings).map((meeting) => {
+    const projected = projectMeeting(meeting)
+    // 后台任务（音频导入 / 自动区分说话人）：列表行显示状态，前端据此弹完成提示。
+    const importing = projectBackgroundJob(importAudioJobs.get(meeting.id))
+    if (importing !== null) projected.importing = importing
+    const diarizeJob = diarizeJobs.get(meeting.id)
+    if (diarizeJob !== undefined && diarizeJob !== null) {
+      const diarizing = projectBackgroundJob(diarizeJob, {
+        mode: diarizeJob.mode ?? 'relabel',
+        reason: typeof diarizeJob.reason === 'string' ? diarizeJob.reason : 'manual',
+        speakers: Number(diarizeJob.speakers) || 0,
+        transcribeDone: Number(diarizeJob.transcribeDone) || 0,
+        transcribeTotal: Number(diarizeJob.transcribeTotal) || 0,
+        counts: diarizeJob.counts ?? null,
+      })
+      if (diarizing !== null) projected.diarizing = diarizing
+    }
+    const polishJob = polishJobs.get(meeting.id)
+    if (polishJob !== undefined && polishJob !== null) {
+      const polishing = projectBackgroundJob(polishJob, {
+        changed: Number(polishJob.changed) || 0,
+        fallback: Number(polishJob.fallback) || 0,
+      })
+      if (polishing !== null) projected.polishing = polishing
+    }
+    const enhanceJob = enhanceJobs.get(meeting.id)
+    if (enhanceJob !== undefined && enhanceJob !== null) {
+      const enhancing = projectBackgroundJob(enhanceJob, {
+        reason: typeof enhanceJob.reason === 'string' ? enhanceJob.reason : 'manual',
+      })
+      if (enhancing !== null) projected.enhancing = enhancing
+    }
+    return projected
+  })
   const auto = autoIngest?.status?.() ?? null
   const totals = meetings.reduce((acc, meeting) => {
     acc.meetings += 1
@@ -1992,7 +2480,7 @@ export function registerRoutes(ctx, deps) {
           ? body.accepted.map((value) => Number(value)).filter((value) => Number.isInteger(value))
           : correction.changes.map((item, index) => index)
         const transcript = applyCorrectionChanges(correction.original, correction.changes, accepted)
-        const updated = await store.patch(id, { transcript, correction: null })
+        const updated = await store.patch(id, { transcript, correction: null, ...clearedPolishPatch() })
         logger?.info?.('meeting-minutes: applied ' + String(accepted.length) + ' correction(s)')
         sendJson(res, 200, { ok: true, meeting: updated, applied: accepted.length })
         return
@@ -2020,6 +2508,10 @@ export function registerRoutes(ctx, deps) {
           if (body.appendTranscript === true) {
             const current = requireMeeting(store, id)
             patch.transcript = current.transcript === '' ? String(body.transcript ?? '') : `${current.transcript}\n${String(body.transcript ?? '')}`
+          }
+          // 原文有变化时整理稿即失效（否则会显示一份与原文对不上的整理稿）。
+          if (patch.transcript !== undefined || patch.transcriptSegments !== undefined) {
+            Object.assign(patch, clearedPolishPatch())
           }
           if (Object.keys(patch).length === 0) throw new Error('没有提供任何要修改的字段')
           const updated = await store.patch(id, patch)
@@ -2132,7 +2624,86 @@ export function registerRoutes(ctx, deps) {
         importAudioJobs.set(id, job)
         // 先返回：上传/转码/识别都在响应之后进行，长音频不会让请求超时。
         sendJson(res, 200, { ok: true, job: { ...job } })
-        void runImportAudioJob({ deps, store, meetingId: id, sourcePath, logger })
+        void runImportAudioJob({ deps, store, meetingId: id, sourcePath, sourceName: name, logger })
+        return
+      }
+
+      // 一键「重新转写」：按说话人切句（含重识别）→ 整理稿；同一会议同时只跑一个。
+      if (segments.length === 3 && segments[2] === 'enhance' && (method === 'POST' || method === 'GET')) {
+        requireMeeting(store, id)
+        if (method === 'GET') {
+          const job = enhanceJobs.get(id)
+          sendJson(res, 200, {
+            ok: true,
+            job: job === undefined ? { status: 'idle', stage: 'idle' } : { ...job },
+          })
+          return
+        }
+        const running = enhanceJobs.get(id)
+        if (running !== undefined && running.status === 'running') {
+          sendJson(res, 200, { ok: true, job: { ...running } })
+          return
+        }
+        // 可选 body.speakers：人数不对时按指定人数一键重跑（2–20）。
+        let requestedSpeakers = 0
+        try {
+          const body = await readJsonBody(req)
+          const value = Number(body?.speakers)
+          if (Number.isFinite(value) && value >= 2) requestedSpeakers = Math.min(20, Math.round(value))
+        } catch {
+          requestedSpeakers = 0
+        }
+        const job = startEnhanceJob({ deps, store, meetingId: id, logger, reason: 'manual', speakerCount: requestedSpeakers })
+        sendJson(res, 200, { ok: true, job: { ...job } })
+        return
+      }
+
+      // 整理稿：POST 启动（异步），GET 查进度。另存一份可读稿，原文不动。
+      if (segments.length === 3 && segments[2] === 'polish' && (method === 'POST' || method === 'GET')) {
+        const meeting = requireMeeting(store, id)
+        if (method === 'GET') {
+          const job = polishJobs.get(id)
+          sendJson(res, 200, {
+            ok: true,
+            job: job === undefined
+              ? { status: 'idle', stage: 'idle', done: 0, total: 0 }
+              : { ...job },
+          })
+          return
+        }
+        const running = polishJobs.get(id)
+        if (running !== undefined && running.status === 'running') {
+          sendJson(res, 200, { ok: true, job: { ...running } })
+          return
+        }
+        if (String(meeting.transcript ?? '').trim() === '') throw new Error('这场会议还没有转写文本，无法生成整理稿')
+        // 转写/说话人分离还在跑时先别整理：否则整理稿会基于旧的说话人/文本，和原文对不上。
+        const activeImport = importAudioJobs.get(id)
+        if (activeImport !== undefined && activeImport.status === 'running') {
+          throw new Error('还有音频转写任务在跑，完成后再生成整理稿')
+        }
+        const activeDiarize = diarizeJobs.get(id)
+        if (activeDiarize !== undefined && activeDiarize.status === 'running') {
+          throw new Error('还有说话人分离任务在跑，完成后再生成整理稿')
+        }
+        if (deps.summarizer === undefined || deps.summarizer === null || typeof deps.summarizer.polishSegments !== 'function') {
+          throw new Error('模型服务不可用，无法生成整理稿')
+        }
+        const job = {
+          status: 'running',
+          stage: 'polishing',
+          done: 0,
+          total: 0,
+          chars: 0,
+          changed: 0,
+          fallback: 0,
+          error: null,
+          note: null,
+          startedAt: Date.now(),
+        }
+        polishJobs.set(id, job)
+        sendJson(res, 200, { ok: true, job: { ...job } })
+        void runPolishJob({ deps, store, meetingId: id, logger })
         return
       }
 
@@ -2409,23 +2980,27 @@ export function registerRoutes(ctx, deps) {
               logger?.warn?.('meeting-minutes: audio quality analysis failed: ' + (error instanceof Error ? error.message : String(error)))
             }
           })()
-          // 说话人分离：走独立子进程（不再用同步的 transcribeFileWithSpeakers，长会议会把宿主卡住十分钟）。
+          // 首次转写默认跑完整整理：按说话人切句（含逐回合重识别）+ 整理稿。
+          // 关掉 autoEnhance 时退回旧行为：只做一次声纹分离。
           void (async () => {
             try {
               const settingsNow = store.settings
-              if (settingsNow.diarize === true && deps.paraformer !== undefined && deps.paraformer !== null && deps.paraformer.diarizationAvailable() === true) {
+              if (settingsNow?.autoEnhance !== false) {
+                startEnhanceJob({ deps, store, meetingId: id, logger, reason: 'recording' })
+                logger?.info?.('meeting-minutes: auto enhance started in background')
+              } else if (settingsNow.diarize === true && deps.paraformer !== undefined && deps.paraformer !== null && deps.paraformer.diarizationAvailable() === true) {
                 startDiarizeJob({ deps, store, meetingId: id, audioPath: target, logger, mode: 'relabel', reason: 'auto' })
                 logger?.info?.('meeting-minutes: auto diarization started in background')
               }
             } catch (error) {
-              logger?.warn?.('meeting-minutes: auto diarization start failed: ' + (error instanceof Error ? error.message : String(error)))
+              logger?.warn?.('meeting-minutes: auto enhance start failed: ' + (error instanceof Error ? error.message : String(error)))
             }
           })()
-          // 转写纠错（LLM 调用本身是异步的，不会卡宿主）。
+          // 转写纠错（LLM 调用本身是异步的，不会卡宿主）。autoEnhance 开启时由流水线统一做，避免两次改转写打架。
           void (async () => {
             try {
               const settingsNow = store.settings
-              if (settingsNow.correctTranscript === true) {
+              if (settingsNow.correctTranscript === true && settingsNow?.autoEnhance === false) {
                 const current = requireMeeting(store, id)
                 if (typeof current.transcript === 'string' && current.transcript.trim() !== '') {
                   const correctionContext = buildCorrectionContext(store.snapshot().meetings, current)
@@ -2433,21 +3008,19 @@ export function registerRoutes(ctx, deps) {
                     selection: store.summaryModel,
                     terms: effectiveTerms(settingsNow),
                     notes: effectiveCorrectionNotes(settingsNow),
-                    style: settingsNow.transcriptStyle,
+                    // 直接按「书面化」整理：删语气词/口头禅，让默认显示的转写本身更干净。
+                    style: 'polish',
                     context: correctionContext,
                     custom: settingsNow.summary.mode === 'custom' ? settingsNow.summary.custom : null,
                   })
-                  if (settingsNow.reviewCorrections !== false) {
-                    const changes = diffTextLines(current.transcript, corrected)
-                    if (changes.length > 0) {
-                      await store.patch(id, {
-                        correction: { at: new Date().toISOString(), original: current.transcript, corrected, changes },
-                      })
-                      logger?.info?.('meeting-minutes: transcript correction ready for review (' + String(changes.length) + ' changes)')
-                    }
-                  } else {
-                    await store.patch(id, { transcript: corrected })
-                    logger?.info?.('meeting-minutes: transcript corrected by LLM')
+                  // 纠错直接生效（不再让用户逐句确认）；同样有防截断安全阀。
+                  const originalHanzi = countHanzi(current.transcript)
+                  const correctedHanzi = countHanzi(corrected)
+                  if (originalHanzi > 0 && correctedHanzi < Math.max(80, Math.round(originalHanzi * 0.6))) {
+                    logger?.warn?.('meeting-minutes: correction output too short (' + String(correctedHanzi) + ' vs ' + String(originalHanzi) + ' hanzi); keeping original')
+                  } else if (corrected !== current.transcript) {
+                    await store.patch(id, { transcript: corrected, correction: null, ...clearedPolishPatch() })
+                    logger?.info?.('meeting-minutes: transcript corrected by LLM (auto-applied)')
                   }
                 }
               }

@@ -431,6 +431,28 @@ export function normalizeMeeting(raw, options = {}) {
     input.speakerNames === undefined ? base.speakerNames : input.speakerNames,
     base.speakerNames,
   )
+  /**
+   * 整理稿（另存，不替换原文）：模型只补标点、删语气词与重复，汉字只删不加。
+   * 与 transcriptSegments 同形，前端可以复用逐段渲染（说话人/时间戳不变）。
+   */
+  const rawPolishedSegments = Array.isArray(input.polishedSegments)
+    ? input.polishedSegments
+    : (Array.isArray(base.polishedSegments) ? base.polishedSegments : [])
+  const polishedSegments = rawPolishedSegments
+    .map((segment) => {
+      if (segment === null || typeof segment !== 'object') return null
+      const text = capText(segment.text, 4000)
+      if (text === '') return null
+      const speaker = normalizeSpeakerLabel(segment.speaker)
+      return { speaker, text, at: Math.max(0, Math.round(Number(segment.at) || 0)) }
+    })
+    .filter((segment) => segment !== null)
+    .slice(0, 2000)
+  const polishedTranscript = input.polishedTranscript === undefined
+    ? asText(base.polishedTranscript)
+    : String(input.polishedTranscript ?? '')
+  const polishedAt = input.polishedAt === undefined ? asText(base.polishedAt) : capText(input.polishedAt, 40)
+  const polishedModel = input.polishedModel === undefined ? asText(base.polishedModel) : capText(input.polishedModel, 120)
   const audioQuality = normalizeAudioQuality(input.audioQuality === undefined ? base.audioQuality : input.audioQuality)
   const correction = normalizeCorrection(input.correction === undefined ? base.correction : input.correction)
 
@@ -443,6 +465,10 @@ export function normalizeMeeting(raw, options = {}) {
     transcript,
     transcriptSeconds,
     transcriptSegments,
+    polishedTranscript,
+    polishedSegments,
+    polishedAt,
+    polishedModel,
     speakerNames,
     audioQuality,
     correction,

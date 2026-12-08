@@ -178,7 +178,7 @@ check('有分段时不会出现「收起」态提示', !hasClass(expandedTree, '
 check('每一段都显示时间戳（mm:ss）', classes(expandedTree).filter((name) => name.includes('dsm-transcript-time')).length === 2
   && joinedText(expandedTree).includes('00:00') && joinedText(expandedTree).includes('00:05'), JSON.stringify(classes(expandedTree).slice(0, 12)))
 const diarizeButtonTree = render(hooks.TranscriptSection, {
-  transcript: 'A：x', segments, speakerNames: {}, live: null, diarizing: null, hasAudio: true, onDiarize() {},
+  transcript: 'A：x', segments, speakerNames: {}, live: null, diarizing: null, hasAudio: true, onDiarize() {}, onEnhance() {},
 })
 /** 操作按钮在 Section 组件的 props.actions 里（函数组件不展开），需要按 props.title 找到它。 */
 function sectionActionsText(tree, title) {
@@ -195,9 +195,10 @@ function sectionActionsText(tree, title) {
 }
 const diarizeActionsText = sectionActionsText(diarizeButtonTree, '原始转写')
 const plainActionsText = sectionActionsText(expandedTree, '原始转写')
-check('传了 onDiarize 且有音频时显示「重新分离说话人」', !plainActionsText.includes('重新分离说话人')
-  && diarizeActionsText.includes('重新分离说话人'), diarizeActionsText.slice(0, 120))
-check('没有音频文件时不显示「重新分离说话人」', !plainActionsText.includes('重新分离说话人'), plainActionsText.slice(0, 120))
+check('四个单独操作已合并：不再单独显示「重新分离说话人」', !plainActionsText.includes('重新分离说话人')
+  && !diarizeActionsText.includes('重新分离说话人'), diarizeActionsText.slice(0, 120))
+check('传了 onEnhance 时显示「重新转写」主按钮', diarizeActionsText.includes('重新转写'), diarizeActionsText.slice(0, 140))
+check('没有音频文件时也不显示单独分离按钮', !plainActionsText.includes('重新分离说话人'), plainActionsText.slice(0, 120))
 
 /* 1.b 长会议时间戳带小时位；没有 at 的旧数据不显示时间 */
 {
@@ -337,10 +338,11 @@ check('声纹分离失败显示原因', hasClass(errorTree, 'dsm-transcript-stat
 {
   const splitTree = render(hooks.TranscriptSection, {
     transcript: 'A：一', segments, speakerNames: {}, live: null, diarizing: null, hasAudio: true,
-    onDiarizeSplit() {},
+    onDiarizeSplit() {}, onEnhance() {},
   })
   const splitActions = sectionActionsText(splitTree, '原始转写')
-  check('传了 onDiarizeSplit 且有音频时显示「按说话人切句」', splitActions.includes('按说话人切句'), splitActions.slice(0, 140))
+  check('四个单独操作已合并：不再单独显示「按说话人切句」', !splitActions.includes('按说话人切句')
+    && splitActions.includes('重新转写'), splitActions.slice(0, 140))
 
   const transcribingTree = render(hooks.TranscriptSection, {
     transcript: 'A：一', segments, speakerNames: {}, live: null,

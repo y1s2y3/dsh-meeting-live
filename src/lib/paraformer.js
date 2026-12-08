@@ -15,6 +15,9 @@ import { createRequire } from 'node:module'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
+/** 采样率（与 sherpa-onnx 的 16k 模型保持一致）。 */
+const SAMPLE_RATE = 16000
+
 /** 解析 sherpa-onnx-node：从 DSH 应用目录 require。 */
 function loadSherpa() {
   const candidates = []
@@ -126,6 +129,8 @@ export function createParaformerEngine(options = {}) {
   let recognizer = null
   /** 按聚类参数缓存分离器：numClusters/threshold 不同需要不同实例。 */
   const diarizers = new Map()
+  /** cam++ 声纹向量提取器（懒加载；用于分离质量评分与同人合并）。 */
+  let embeddingExtractor = null
 
   const paraformerModel = models.paraformer?.model ?? ''
   const paraformerTokens = models.paraformer?.tokens ?? ''
@@ -146,6 +151,68 @@ export function createParaformerEngine(options = {}) {
     if (sherpa !== null) return sherpa
     sherpa = loadSherpa()
     return sherpa
+  }
+
+  /** cam++ 声纹模型是否就绪（用于提取说话人向量）。 */
+  function embeddingAvailable() {
+    return existsSync(campplusModel)
+  }
+
+  function ensureEmbeddingExtractor() {
+    if (embeddingExtractor !== null) return embeddingExtractor
+    if (!embeddingAvailable()) throw new Error('cam++ 声纹模型还没下载：无法提取说话人向量')
+    const lib = ensureSherpa()
+    embeddingExtractor = new lib.SpeakerEmbeddingExtractor({
+      model: campplusModel,
+      numThreads: 2,
+      provider: 'cpu',
+      debug: 0,
+    })
+    logger?.info?.('meeting-minutes: speaker embedding extractor loaded')
+    return embeddingExtractor
+  }
+
+  /**
+   * 计算一段 16k 单声道音频的声纹向量。
+   * @param samples - Float32Array（[-1,1]）。
+   * @returns Float32Array 或 null（太短/失败）。
+   */
+  function computeEmbedding(samples) {
+    if (!embeddingAvailable()) return null
+    if (!(samples instanceof Float32Array) || samples.length < SAMPLE_RATE * 0.4) return null
+    const extractor = ensureEmbeddingExtractor()
+    const stream = extractor.createStream()
+    stream.acceptWaveform({ samples, sampleRate: SAMPLE_RATE })
+    if (extractor.isReady(stream) !== true) return null
+    const embedding = extractor.compute(stream)
+    if (embedding instanceof Float32Array) return embedding
+    if (Array.isArray(embedding)) return Float32Array.from(embedding)
+    return null
+  }
+
+  /**
+   * 给分离出来的每个说话片段算声纹向量（用于质量评分/同人合并）。
+   * @param samples - 整段 16k 音频。
+   * @param segments - `[{ speaker, start, end }]`。
+   * @returns 同结构 + `embedding`（可能为 null）。
+   */
+  function extractTurnEmbeddings(samples, segments) {
+    const rows = Array.isArray(segments) ? segments : []
+    const result = []
+    for (const segment of rows) {
+      const start = Number(segment?.start)
+      const end = Number(segment?.end)
+      let embedding = null
+      if (Number.isFinite(start) && Number.isFinite(end)) {
+        const from = Math.max(0, Math.floor(start * SAMPLE_RATE))
+        const to = Math.min(samples.length, Math.ceil(end * SAMPLE_RATE))
+        if (to - from >= SAMPLE_RATE * 0.4) {
+          try { embedding = computeEmbedding(samples.subarray(from, to)) } catch { embedding = null }
+        }
+      }
+      result.push({ ...segment, embedding })
+    }
+    return result
   }
 
   function ensureRecognizer() {
@@ -316,6 +383,9 @@ export function createParaformerEngine(options = {}) {
   return {
     available,
     diarizationAvailable,
+    embeddingAvailable,
+    computeEmbedding,
+    extractTurnEmbeddings,
     transcribeWav,
     transcribeWithSpeakers,
     transcribeFileWithSpeakers,

@@ -18,8 +18,26 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createParaformerEngine } from './paraformer.js'
+import { averageVectors, scoreTurns } from './speaker-quality.js'
 
 const SAMPLE_RATE = 16000
+
+/** 按说话人聚合声纹向量，得到每个说话人的中心向量（用于缓存/同人合并）。 */
+function buildSpeakerCenters(turns) {
+  const bySpeaker = new Map()
+  for (const turn of Array.isArray(turns) ? turns : []) {
+    if (turn.embedding === null || turn.embedding === undefined || turn.embedding.length === 0) continue
+    const list = bySpeaker.get(turn.speaker)
+    if (list === undefined) bySpeaker.set(turn.speaker, [turn.embedding])
+    else list.push(turn.embedding)
+  }
+  const centers = {}
+  for (const [speaker, vectors] of bySpeaker) {
+    const center = averageVectors(vectors)
+    if (center !== null) centers[speaker] = center.map((value) => Math.round(value * 10000) / 10000)
+  }
+  return centers
+}
 
 function writeOutput(outputPath, payload) {
   try {
@@ -71,23 +89,40 @@ async function main() {
     const numClusters = Number(args.numClusters)
     console.log('STAGE loading')
     const startedAt = Date.now()
-    const diarized = engine.diarizeFile(String(args.audioPath ?? ''), {
+    const audio = engine.readAudioFile(String(args.audioPath ?? ''))
+    const diarized = engine.diarizeSamples(audio.samples, {
       numClusters: Number.isFinite(numClusters) && numClusters > 0 ? numClusters : 0,
     })
     console.log('STAGE diarizing ' + String(Math.round((Date.now() - startedAt) / 100) / 10) + 's')
-    const lines = Array.isArray(diarized.lines)
+    let turns = Array.isArray(diarized.lines)
       ? diarized.lines.map((line) => ({ speaker: line.speaker, start: line.start, end: line.end }))
       : []
+    // 声纹质量评分：给每个片段提向量，算同人一致性/异人区分度，供「自动人数优选」比较。
+    let quality = null
+    let speakerEmbeddings = null
+    if (turns.length > 0 && typeof engine.embeddingAvailable === 'function' && engine.embeddingAvailable() === true) {
+      console.log('STAGE embedding ' + String(turns.length))
+      try {
+        turns = engine.extractTurnEmbeddings(audio.samples, turns)
+        quality = scoreTurns(turns)
+        speakerEmbeddings = buildSpeakerCenters(turns)
+        console.log('STAGE quality ' + JSON.stringify(quality))
+      } catch (error) {
+        console.log('[worker] embedding failed: ' + String(error instanceof Error ? error.message : error))
+        quality = null
+        speakerEmbeddings = null
+      }
+    }
+    const lines = turns
     if (splitTurns === true && lines.length > 0) {
       if (engine.available() !== true) throw new Error('Paraformer 模型未就绪：无法按说话人切句')
-      const { samples } = engine.readAudioFile(String(args.audioPath ?? ''))
       for (let index = 0; index < lines.length; index += 1) {
         const from = Math.max(0, Math.floor(lines[index].start * SAMPLE_RATE))
-        const to = Math.min(samples.length, Math.ceil(lines[index].end * SAMPLE_RATE))
+        const to = Math.min(audio.samples.length, Math.ceil(lines[index].end * SAMPLE_RATE))
         let text = ''
         if (to - from >= SAMPLE_RATE * 0.2) {
           try {
-            const result = await engine.transcribeWav(encodePcm16Wav(samples.subarray(from, to)))
+            const result = await engine.transcribeWav(encodePcm16Wav(audio.samples.subarray(from, to)))
             text = typeof result?.text === 'string' ? result.text.trim() : ''
           } catch (error) {
             // 单段识别失败（静音/噪声）不影响整体
@@ -100,7 +135,7 @@ async function main() {
         }
       }
     }
-    writeOutput(outputPath, { ok: true, speakers: diarized.speakers, lines, splitTurns })
+    writeOutput(outputPath, { ok: true, speakers: diarized.speakers, lines, splitTurns, quality, speakerEmbeddings })
     console.log('STAGE done speakers=' + String(diarized.speakers) + ' turns=' + String(lines.length))
     process.exit(0)
   } catch (error) {

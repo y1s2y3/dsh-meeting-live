@@ -57,15 +57,14 @@ export const DEFAULT_SETTINGS = {
   /** 转写结束后用 LLM 做一次语境纠错（错别字/人名/术语）。 */
   correctTranscript: true,
   /**
-   * 转写整理强度：
-   * - light（默认）：补标点、断句、改错字，不改写句式；
-   * - polish：进一步把口语整理成通顺书面句（去口头禅、合并重复），但不增删信息。
+   * 转写整理强度：v1.18.1 起固定为 polish（补标点 + 删语气词/重复，默认显示干净转写）。
+   * 保留字段兼容旧配置；不再提供界面开关。
    */
-  transcriptStyle: 'light',
+  transcriptStyle: 'polish',
   /** 纪要风格：general/review/weekly/client/retro（影响总结 prompt 的侧重）。 */
   summaryTemplate: 'general',
-  /** 纠错结果先审阅（逐句对比、勾选接受）还是直接替换转写。 */
-  reviewCorrections: true,
+  /** 纠错直接生效（v1.18.0 起不再逐句确认；保留字段兼容旧版配置/旧纪要）。 */
+  reviewCorrections: false,
   /** 音频预处理：转码/重转写前做音量归一化 + 高通滤波（需要 ffmpeg）。 */
   preprocessAudio: true,
   /** 用声纹做真说话人分离（需要 Paraformer + pyannote + cam++ 模型就绪）。 */
@@ -79,6 +78,11 @@ export const DEFAULT_SETTINGS = {
   diarizeMerge: true,
   /** 二次合并阈值：质心余弦相似度 ≥ 阈值才合并；越大越保守（默认 0.68）。 */
   diarizeMergeThreshold: 0.68,
+  /**
+   * 首次转写完成后自动跑「完整整理」：按说话人切句 + 整理稿（补标点/去口头语）。
+   * 手动「重新转写」按钮始终跑完整流程；关掉这里只影响首次自动执行。
+   */
+  autoEnhance: true,
 }
 
 function text(value, limit = 200) {
@@ -235,10 +239,10 @@ export function normalizeSettings(raw, base = DEFAULT_SETTINGS) {
     correctionNotes: normalizeCorrectionNotes(input.correctionNotes === undefined ? baseInput.correctionNotes : input.correctionNotes),
     termExtract: normalizeTermExtract(input.termExtract === undefined ? baseInput.termExtract : input.termExtract),
     correctTranscript: input.correctTranscript === undefined ? baseInput.correctTranscript !== false : input.correctTranscript !== false,
-    transcriptStyle: input.transcriptStyle === 'polish' || input.transcriptStyle === 'light'
-      ? input.transcriptStyle
-      : (baseInput.transcriptStyle === 'polish' ? 'polish' : 'light'),
-    reviewCorrections: input.reviewCorrections === undefined ? baseInput.reviewCorrections !== false : input.reviewCorrections !== false,
+    // 纠错直接生效，且固定按「书面化」整理（删语气词/口头禅）；旧配置里的 light 也按 polish 处理。
+    transcriptStyle: 'polish',
+    // 纠错默认直接生效，不再提供「先审阅」开关（旧配置里的 true 也忽略）。
+    reviewCorrections: false,
     summaryTemplate: SUMMARY_TEMPLATES.includes(String(input.summaryTemplate ?? baseInput.summaryTemplate))
       ? String(input.summaryTemplate ?? baseInput.summaryTemplate)
       : 'general',
@@ -257,6 +261,8 @@ export function normalizeSettings(raw, base = DEFAULT_SETTINGS) {
     diarizeMergeThreshold: normalizeMergeThreshold(
       input.diarizeMergeThreshold === undefined ? baseInput.diarizeMergeThreshold : input.diarizeMergeThreshold,
     ),
+    // 首次转写后自动跑完整整理（说话人切句 + 整理稿）；默认开启
+    autoEnhance: input.autoEnhance === undefined ? baseInput.autoEnhance !== false : input.autoEnhance !== false,
   }
 }
 

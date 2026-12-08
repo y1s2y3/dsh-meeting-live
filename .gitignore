@@ -9,6 +9,18 @@ node_modules/
 docs/会议纪要-导出样式示例.docx
 docs/导出Word-美化预览.png
 
+# 本地分析资料：含真实项目会议内容/业务术语，禁止进公开仓库
+# （2026-12-08 加固：对比报告里带会议 ID、时长、发言内容，公开仓库会泄露）
+docs/对比-*.md
+docs/纠错经验-*.md
+docs/纠错经验-*.txt
+docs/术语表-*.txt
+docs/本地转写模型对比与实测.md
+docs/首次使用引导-预览.png
+
 browser-screenshots/
 
 whiteboard/
+
+# 本地运行日志
+tools/last-update.log

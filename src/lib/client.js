@@ -201,6 +201,7 @@ button.dsm-chip:hover:not(:disabled){color:var(--dsw-alias-label-primary);border
     .dsm-meeting-source{font-size:10.5px;line-height:15px;color:var(--dsw-alias-label-secondary)}
     .dsm-meeting-status{color:#0B7A3B;border-color:#8FD9AE;background:#E8F8EE;font-weight:600}
 .dsm-meeting-status--idle{border-color:#F7B267;color:#B45309;background:#FFF3E0;font-weight:600}
+.dsm-meeting-status--busy{display:inline-flex;align-items:center;border-color:#9FBDFF;color:#2563EB;background:#F2F7FF;font-weight:600}
     .dsm-meeting-icon{flex:0 0 auto;display:inline-flex;color:var(--dsw-alias-label-secondary)}
     .dsm-meeting-time{flex:0 0 auto;font-size:11px;line-height:16px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums;letter-spacing:.2px}
     .dsm-meeting-status{flex:0 0 auto;font-size:10px;line-height:15px;padding:0 5px;border-radius:999px;border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 34%,transparent);color:var(--dsw-alias-brand-primary);white-space:nowrap}
@@ -453,6 +454,7 @@ button.dsm-chip:hover:not(:disabled){color:var(--dsw-alias-label-primary);border
 .dsm-livebar .dsm-btn{color:var(--dsw-alias-toast-label);border-color:color-mix(in srgb,var(--dsw-alias-toast-label) 24%,transparent)}
 .dsm-livebar .dsm-btn:hover:not(:disabled){background:color-mix(in srgb,var(--dsw-alias-toast-label) 12%,transparent);color:var(--dsw-alias-toast-label)}
 .dsm-livebar .dsm-btn--danger{color:var(--dsw-alias-label-error);border-color:color-mix(in srgb,var(--dsw-alias-label-error) 55%,transparent)}
+/* 后台任务条：半透明毛玻璃 · 可拖动 · 可关闭 */
 .dsm-live-panel{display:flex;flex-direction:column;gap:10px;padding:4px 0 2px}
 .dsm-live-head{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;word-break:break-word}
 .dsm-live-head .dsm-livebar-dot{width:10px;height:10px}
@@ -770,6 +772,12 @@ button.dsm-chip:hover:not(:disabled){color:var(--dsw-alias-label-primary);border
 .dsm-root .dsm-section-card > .dsm-todo-card{border:0;padding:0;background:transparent}
 .dsm-root .dsm-section-card > .dsm-transcript{border:0;background:transparent;padding:0}
 .dsm-transcript-lines{position:relative;max-height:132px;overflow:hidden;display:flex;flex-direction:column;gap:6px}
+/* 原文 / 整理稿切换（整理稿是另存的可读版本，原文始终保留） */
+.dsm-transcript-views{display:flex;align-items:center;gap:6px;margin:0 0 9px}
+.dsm-transcript-view{border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-secondary);font-family:inherit;font-size:11.5px;line-height:16px;padding:3px 10px;border-radius:999px;cursor:pointer}
+.dsm-transcript-view:hover{border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,var(--dsw-alias-border-l1));color:var(--dsw-alias-brand-primary)}
+.dsm-transcript-view--on{border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 55%,transparent);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,transparent);color:var(--dsw-alias-brand-primary);font-weight:600}
+.dsm-transcript-view-note{margin-left:auto;font-size:10.5px;line-height:15px;color:#8A94A6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dsm-transcript-lines--open{max-height:420px;overflow:auto}
 .dsm-transcript-lines:not(.dsm-transcript-lines--open)::after{content:"";position:absolute;left:0;right:0;bottom:0;height:26px;background:linear-gradient(180deg,rgba(255,255,255,0),#FFFFFF);pointer-events:none}
 .dsm-transcript-line{display:flex;align-items:flex-start;gap:7px;font-size:12px;line-height:20px;color:#334155}
@@ -790,6 +798,11 @@ button.dsm-chip:hover:not(:disabled){color:var(--dsw-alias-label-primary);border
 .dsm-speaker--t5{background:#0891B2}
 .dsm-transcript-plain{font-size:12px;line-height:20px;color:#334155;white-space:pre-wrap;max-height:220px;overflow:auto;font-family:inherit}
 .dsm-transcript-note{margin-top:8px;font-size:11px;line-height:16px;color:#8A94A6}
+/* 说话人数异常时的一行快捷修正（如 18 人 → 按 2 人重跑） */
+.dsm-speaker-fix{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.dsm-speaker-fix-btn{border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 35%,var(--dsw-alias-border-l1));background:transparent;color:var(--dsw-alias-brand-primary);font-family:inherit;font-size:10.5px;line-height:15px;padding:1px 7px;border-radius:999px;cursor:pointer}
+.dsm-speaker-fix-btn:hover:not(:disabled){background:color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,transparent)}
+.dsm-speaker-fix-btn:disabled{opacity:.5;cursor:not-allowed}
 /* 录音中：原始转写卡片顶部的实时条（计时 / 字数 / 暂停 / 停止） */
 .dsm-transcript-live{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:9px;padding:7px 10px;border-radius:9px;background:#FFF5F5;border:1px solid #FBD5D5;font-size:11.5px;line-height:17px;color:#B91C1C}
 .dsm-transcript-live-dot{flex:0 0 auto;width:7px;height:7px;border-radius:50%;background:#DC2626;box-shadow:0 0 0 3px rgba(220,38,38,.14)}
@@ -972,7 +985,8 @@ nav[aria-label="Global panels"] > button > span:last-child{
     let toastSeq = 0
     /** Auto-imported meeting ids already announced; null until the first /state. */
     let autoIngestKnownIds = null
-
+    /** 已经提示过的后台任务（key = 类型:会议ID:开始时间），避免 27 秒轮询重复弹提示。 */
+    const notifiedBackgroundTasks = new Set()
     function emit() {
       for (const listener of [...listeners]) listener()
     }
@@ -1378,6 +1392,71 @@ nav[aria-label="Global panels"] > button > span:last-child{
       return fresh
     }
 
+    /**
+     * 后台任务完成提示：音频导入（含转码/识别）与自动「按发音区分说话人」。
+     * 服务端只把「正在跑 / 5 分钟内结束」的任务放进 /state，所以这里按
+     * 会议ID + 开始时间去重，27 秒轮询不会重复弹。
+     */
+    function detectFinishedBackgroundTasks(meetings) {
+      const now = Date.now()
+      const announce = (meeting, job, kind) => {
+        if (job === null || job === undefined) return
+        const startedAt = Number(job.startedAt) || 0
+        const finishedAt = Number(job.finishedAt) || 0
+        if (startedAt <= 0 || finishedAt <= 0) return
+        // 只提示刚刚完成的（页面关着过很久再打开时不补弹旧提示）。
+        if (now - finishedAt > 2 * 60 * 1000) return
+        if (job.status === 'running') return
+        const key = `${kind}:${meeting.id}:${startedAt}`
+        if (notifiedBackgroundTasks.has(key)) return
+        notifiedBackgroundTasks.add(key)
+        const title = meeting.title || '未命名会议'
+        if (kind === 'import') {
+          if (job.status === 'done') {
+            const note = typeof job.note === 'string' && job.note !== ''
+              ? job.note
+              : '正在自动做完整整理（按说话人切句 + 整理稿）…'
+            notify('success', `音频转写完成：${title}`,
+              `已识别 ${formatChars(job.chars)}${job.seconds > 0 ? ` · 音频 ${formatDuration(job.seconds)}` : ''}，已保存到会议。${note}`)
+          } else {
+            notify('error', `音频转写失败：${title}`, String(job.error || '未知原因'))
+          }
+          return
+        }
+        if (kind === 'polish') {
+          if (job.status === 'done') {
+            notify('success', `整理稿已生成：${title}`, '原文保持不变，可在会议详情里切换「原文 / 整理稿」查看')
+          } else {
+            notify('warn', `整理稿生成失败：${title}`, String(job.error || '可稍后重试'))
+          }
+          return
+        }
+        if (kind === 'enhance') {
+          if (job.status === 'done') {
+            notify('success', `重新转写完成：${title}`, '已完成按说话人切句 + 整理稿；打开会议可在「原文 / 整理稿」之间切换')
+          } else {
+            notify('warn', `重新转写未完成：${title}`, String(job.error || '已保留原来的会议内容'))
+          }
+          return
+        }
+        // 自动区分说话人才提示；手动点击本来就有进度卡片。
+        if (job.reason !== 'import' && job.reason !== 'auto') return
+        if (job.status === 'done') {
+          const speakers = Number(job.speakers) || 0
+          notify('success', `已按发音区分说话人：${title}`,
+            `${speakers} 位说话人 · 打开会议可看 S1/S2，也可以在「说话人重命名」里改成真实姓名`)
+        } else {
+          notify('warn', `说话人区分未完成：${title}`, String(job.error || '可在会议里点「重新分离说话人」重试'))
+        }
+      }
+      for (const meeting of Array.isArray(meetings) ? meetings : []) {
+        announce(meeting, meeting.importing, 'import')
+        announce(meeting, meeting.diarizing, 'diarize')
+        announce(meeting, meeting.polishing, 'polish')
+        announce(meeting, meeting.enhancing, 'enhance')
+      }
+    }
+
     async function loadState(options = {}) {
       const withDetail = options.detail !== false
       const data = await requestJson('/state')
@@ -1400,6 +1479,7 @@ nav[aria-label="Global panels"] > button > span:last-child{
       }
       commit(patch)
       const fresh = detectNewAutoImports(meetings)
+      detectFinishedBackgroundTasks(meetings)
       if (!withDetail && snapshot.selectedId !== null
         && fresh.some((item) => item.id === snapshot.selectedId)) {
         await loadMeeting(snapshot.selectedId, { silent: true, quiet: true })
@@ -4732,28 +4812,12 @@ nav[aria-label="Global panels"] > button > span:last-child{
             h('label', { className: 'dsm-check' },
               h('input', {
                 type: 'checkbox',
-                checked: settings.reviewCorrections !== false,
-                onChange: (event) => { void patchSettings({ reviewCorrections: event.target.checked }) },
-              }),
-              h('span', null, '纠错后先审阅（逐句对比，勾选接受）'),
-            ),
-            h('label', { className: 'dsm-check' },
-              h('input', {
-                type: 'checkbox',
                 checked: settings.preprocessAudio !== false,
                 onChange: (event) => { void patchSettings({ preprocessAudio: event.target.checked }) },
               }),
               h('span', null, '音频预处理（重转写/转码时音量归一化 + 高通滤波，需 ffmpeg）'),
             ),
           ),
-          h(Field, { label: '转写整理强度' }, h(Select, {
-            value: settings.transcriptStyle ?? 'light',
-            onChange: (value) => { void patchSettings({ transcriptStyle: value }) },
-            options: [
-              { value: 'light', label: '轻度（补标点、断句、改错字，不改句式）' },
-              { value: 'polish', label: '书面化（去口头禅、合并重复，整理成完整句）' },
-            ],
-          })),
           h('label', { className: 'dsm-check' },
             h('input', {
               type: 'checkbox',
@@ -4761,6 +4825,14 @@ nav[aria-label="Global panels"] > button > span:last-child{
               onChange: (event) => { void patchSettings({ diarizeAutoSpeakers: event.target.checked }) },
             }),
             h('span', null, '自动人数优选（自动聚类超过 4 人时补跑 4/3 人档，选声纹质量最好的一档；耗时约 2~3 倍）'),
+          ),
+          h('label', { className: 'dsm-check' },
+            h('input', {
+              type: 'checkbox',
+              checked: settings.autoEnhance !== false,
+              onChange: (event) => { void patchSettings({ autoEnhance: event.target.checked }) },
+            }),
+            h('span', null, '首次转写后自动完整整理（按说话人切句 + 纠错 + 整理稿；手动「重新转写」不受此开关影响）'),
           ),
           h(Field, { label: '相近音色合并' }, h(Select, {
             value: settings.diarizeMerge === false
@@ -5654,12 +5726,18 @@ nav[aria-label="Global panels"] > button > span:last-child{
           // 首选：宿主 ffmpeg 解码（长音频没有 60 分钟上限，页面关了也能跑完）。
           if (hostImportReady) {
             setProcessLabel('正在上传文件…')
+            let seededList = false
             const outcome = await importAudioViaHost(meeting.id, file, {
               isCancelled: () => !alive(),
               onProgress: (job) => {
                 if (!alive() || job === null) return
                 setFileProgress(job)
                 setProcessLabel(job.stage === 'converting' ? '正在转码音频…' : '正在分段识别…')
+                if (!seededList) {
+                  seededList = true
+                  // 让左侧列表和底部后台状态条立刻显示「转写中」，不用等 27 秒轮询。
+                  void refreshList()
+                }
               },
             })
             // 页面/弹窗已经离开：宿主后台继续跑，转写会自己写进会议。
@@ -5996,7 +6074,8 @@ nav[aria-label="Global panels"] > button > span:last-child{
             h('div', { className: 'dsm-done-icon' }, h(Icon, { name: 'check', size: 24 })),
             h('div', { className: 'dsm-stage-title' }, '音频转写完成并已保存'),
             h('div', { className: 'dsm-stage-text' }, `已识别 ${formatChars(fileResult.chars)}${fileResult.seconds > 0 ? ` · 音频 ${formatDuration(fileResult.seconds)}` : ''} · 共 ${fileResult.chunks} 段。`),
-            h('div', { className: 'dsm-hint' }, '接下来可以生成 AI 结构化纪要，或把待办写入DSH 待办。'),
+            h('div', { className: 'dsm-hint' }, '转写结果已按纠错后的内容保存（错别字/人名/术语已自动修正，无需确认）；后台还会自动做完整整理（按说话人切句 + 整理稿）。'),
+            h('div', { className: 'dsm-hint' }, '点「查看转写结果」打开这场会议即可；整理完成后也可以在「原文 / 整理稿」之间切换。'),
           ),
         ]
       } else if (fileStage === 'error') {
@@ -6185,7 +6264,7 @@ nav[aria-label="Global panels"] > button > span:last-child{
             tab === 'record'
               ? '麦克风选择会记住；识别不出文字时，可先切换设备再试说一句。'
               : (hostImportReady
-                ? '整份文件交给本机 ffmpeg 解码 → 16kHz 单声道 → 分段识别：不限 60 分钟，几小时的录音也能导入（≤2 GB）；识别在后台进行，完成后自动存进会议。支持 WAV / MP3 / M4A / MP4 / MOV / WebM。'
+                ? '整份文件交给本机 ffmpeg 解码 → 16kHz 单声道 → 分段识别：不限 60 分钟，几小时的录音也能导入（≤2 GB）；识别在后台进行，完成后自动存进会议，并按发音区分说话人。支持 WAV / MP3 / M4A / MP4 / MOV / WebM。'
                 : '当前没有启用「宿主长音频导入」（没装 ffmpeg，或 DSH Desktop 还没重启）：只能走浏览器解码，最长 60 分钟。装 ffmpeg（winget install Gyan.FFmpeg）后完全退出并重启 DSH Desktop，长音频即可直接导入。支持 WAV / MP3 / M4A / MP4 / WebM。'),
           ),
 
@@ -6344,15 +6423,14 @@ nav[aria-label="Global panels"] > button > span:last-child{
         footer = [
           h('button', { key: 'close', type: 'button', className: 'dsm-btn', onClick: closeAfterFileDone }, '完成'),
           h('button', {
-            key: 'summarize',
+            key: 'open',
             type: 'button',
             className: 'dsm-btn dsm-btn--primary',
             onClick: () => {
-              const meetingId = fileResult.meetingId
-              props.onClose()
-              props.onSummarize(meetingId)
+              if (typeof props.onOpenMeeting === 'function') props.onOpenMeeting(fileResult.meetingId)
+              else closeAfterFileDone()
             },
-          }, h(Icon, { name: 'sparkle', size: 13 }), h('span', null, 'AI 生成纪要')),
+          }, h(Icon, { name: 'doc', size: 13 }), h('span', null, '查看转写结果')),
         ]
       } else if (fileStage === 'error') {
         footer = [
@@ -6534,6 +6612,23 @@ nav[aria-label="Global panels"] > button > span:last-child{
             // 单行列表：一行 = 一次会议记录（来源图标 + 标题 + 已总结标记 + 时间）
             const time = relativeStamp(item.createdAt ?? item.updatedAt ?? '')
             const sourceIcon = item.sourceType === 'recording' ? 'mic' : (item.sourceType === 'import' ? 'upload' : 'doc')
+            // 后台任务：一键重新转写优先，其次是音频导入（转码/识别）与自动区分说话人。
+            const enhancing = item.enhancing !== null && item.enhancing !== undefined
+              && item.enhancing.status === 'running'
+              ? item.enhancing
+              : null
+            const importing = enhancing === null && item.importing !== null && item.importing !== undefined
+              && item.importing.status === 'running'
+              ? item.importing
+              : null
+            const diarizing = enhancing === null && importing === null
+              && item.diarizing !== null && item.diarizing !== undefined && item.diarizing.status === 'running'
+              ? item.diarizing
+              : null
+            const polishing = enhancing === null && importing === null && diarizing === null
+              && item.polishing !== null && item.polishing !== undefined && item.polishing.status === 'running'
+              ? item.polishing
+              : null
             return h(
               'button',
               {
@@ -6554,9 +6649,39 @@ nav[aria-label="Global panels"] > button > span:last-child{
                   h('span', { className: 'dsm-meeting-time' }, time),
                   h('span', { className: 'dsm-meeting-sep' }),
                   h('span', { className: 'dsm-meeting-source' }, SOURCE_LABELS[item.sourceType] ?? '文本'),
-                  item.hasSummary
-                    ? h('span', { className: 'dsm-meeting-status', title: '已生成 AI 纪要' }, '已总结')
-                    : h('span', { className: 'dsm-meeting-status dsm-meeting-status--idle' }, '未总结'),
+                  importing !== null
+                    ? h('span', {
+                      className: 'dsm-meeting-status dsm-meeting-status--busy',
+                      title: '音频转写中：可以关掉窗口，识别在后台继续',
+                    },
+                    h('span', { className: 'dsm-spin', style: { width: 9, height: 9, borderWidth: 1.5, marginRight: 3 } }),
+                    importing.stage === 'converting'
+                      ? '转码中…'
+                      : (importing.total > 0 ? `转写中 ${Math.min(importing.done + 1, importing.total)}/${importing.total}` : '转写中…'))
+                    : diarizing !== null
+                      ? h('span', {
+                        className: 'dsm-meeting-status dsm-meeting-status--busy',
+                        title: '正在按发音区分说话人（后台进行）',
+                      },
+                      h('span', { className: 'dsm-spin', style: { width: 9, height: 9, borderWidth: 1.5, marginRight: 3 } }),
+                      '区分说话人…')
+                      : enhancing !== null
+                        ? h('span', {
+                          className: 'dsm-meeting-status dsm-meeting-status--busy',
+                          title: '正在一键重新转写（切句 + 纠错 + 整理稿）',
+                        },
+                        h('span', { className: 'dsm-spin', style: { width: 9, height: 9, borderWidth: 1.5, marginRight: 3 } }),
+                        '重新转写中…')
+                        : polishing !== null
+                        ? h('span', {
+                          className: 'dsm-meeting-status dsm-meeting-status--busy',
+                          title: '正在生成整理稿（补标点 / 去语气词）',
+                        },
+                        h('span', { className: 'dsm-spin', style: { width: 9, height: 9, borderWidth: 1.5, marginRight: 3 } }),
+                        '整理中…')
+                        : item.hasSummary
+                          ? h('span', { className: 'dsm-meeting-status', title: '已生成 AI 纪要' }, '已总结')
+                          : h('span', { className: 'dsm-meeting-status dsm-meeting-status--idle' }, '未总结'),
                 ),
               ),
             )
@@ -7149,6 +7274,24 @@ nav[aria-label="Global panels"] > button > span:last-child{
       const live = props.live ?? null
       const liveActive = live !== null
       const diarizing = props.diarizing ?? null
+      // 整理稿：模型只补标点/断句、删语气词与重复（汉字只删不加），另存一份，原文不动。
+      const polishedSegments = Array.isArray(props.polishedSegments) ? props.polishedSegments : []
+      const polishedText = String(props.polishedTranscript ?? '')
+      const hasPolished = polishedSegments.length > 0 || polishedText !== ''
+      // 默认显示整理稿（已去语气词）；用户手动切换过「原文」后不再自动跳回。
+      const [view, setView] = useState(hasPolished === true ? 'polished' : 'raw')
+      const viewTouchedRef = useRef(false)
+      useEffect(() => {
+        if (hasPolished === true && viewTouchedRef.current !== true) setView('polished')
+      }, [hasPolished])
+      const activeView = view === 'polished' && hasPolished === true ? 'polished' : 'raw'
+      const activeSegments = activeView === 'polished' ? polishedSegments : segments
+      const activeText = activeView === 'polished' ? polishedText : text
+      const polishing = props.polishing ?? null
+      const polishRunning = polishing !== null && (polishing.status === 'running' || polishing.phase === 'running')
+      // 一键「重新转写」流水线：按说话人切句（含重识别）→ 纠错 → 整理稿。
+      const enhancing = props.enhancing ?? null
+      const enhanceRunning = enhancing !== null && (enhancing.status === 'running' || enhancing.phase === 'running')
       // 原始转写默认展开：开始会议后直接在功能面板里看实时原文，不用再点「展开」。
       const [open, setOpen] = useState(true)
       const [copied, setCopied] = useState(false)
@@ -7178,8 +7321,9 @@ nav[aria-label="Global panels"] > button > span:last-child{
       }, [liveActive, open, liveTick, segments.length, text.length])
       const speakerLabel = (speaker) => (speakerNames[speaker] !== undefined && speakerNames[speaker] !== '' ? speakerNames[speaker] : speaker)
       const plainOf = () => {
-        if (segments.length === 0) return text
-        return segments.map((segment) => {
+        const sourceSegments = activeSegments
+        if (sourceSegments.length === 0) return activeText
+        return sourceSegments.map((segment) => {
           const speaker = typeof segment?.speaker === 'string' && segment.speaker !== '' ? segment.speaker : ''
           const label = speaker === '' ? '' : speakerLabel(speaker) + '：'
           return label + String(segment?.text ?? '')
@@ -7274,6 +7418,55 @@ nav[aria-label="Global panels"] > button > span:last-child{
         }
         return null
       })()
+      const polishStatus = (() => {
+        if (polishing === null) return null
+        const status = typeof polishing.status === 'string'
+          ? polishing.status
+          : (polishing.phase === 'running' ? 'running' : 'idle')
+        if (status === 'running') {
+          const done = Number(polishing.done) || 0
+          const total = Number(polishing.total) || 0
+          return {
+            tone: '',
+            text: '整理稿生成中：已整理 ' + String(done) + '/' + (total > 0 ? String(total) : '…') + ' 段（补标点、去语气词与重复）。后台运行，原文不受影响。',
+            spin: true,
+            actions: null,
+          }
+        }
+        if (status === 'error' || polishing.error) {
+          return {
+            tone: 'warn',
+            text: '整理稿生成失败：' + String(polishing.error ?? polishing.note ?? '请稍后重试') + '（原文保持不变）',
+            spin: false,
+            actions: null,
+          }
+        }
+        // 成功后不保留常驻提示：卡片顶部的「原文 / 整理稿」切换本身就是结果。
+        return null
+      })()
+      const enhanceStatus = (() => {
+        if (enhancing === null) return null
+        const status = typeof enhancing.status === 'string' ? enhancing.status : 'idle'
+        if (status === 'running') {
+          const stage = typeof enhancing.stage === 'string' && enhancing.stage !== '' ? enhancing.stage : '准备中…'
+          const elapsed = Number(enhancing.startedAt) > 0 ? Math.max(0, Math.round((Date.now() - Number(enhancing.startedAt)) / 1000)) : 0
+          return {
+            tone: '',
+            text: '重新转写中：' + stage + (elapsed > 0 ? '（已运行 ' + formatElapsedCn(elapsed) + '）' : '') + '。后台运行，页面不会卡，可以继续用别的功能。',
+            spin: true,
+            actions: null,
+          }
+        }
+        if (status === 'error') {
+          return {
+            tone: 'warn',
+            text: '重新转写未完成：' + String(enhancing.error ?? '请稍后重试') + '（已保留原来的会议内容）',
+            spin: false,
+            actions: null,
+          }
+        }
+        return null
+      })()
       const estimateNote = (() => {
         if (speakerCount === 0) {
           // 有录音但没有说话人标签（例如整段重转写后）：引导用户做一次声纹分离。
@@ -7294,7 +7487,7 @@ nav[aria-label="Global panels"] > button > span:last-child{
         try {
           await copyText(plainOf())
           setCopied(true)
-          notifySuccess('已复制原始转写', formatChars(text.length))
+          notifySuccess(activeView === 'polished' ? '已复制整理稿' : '已复制原始转写', formatChars(activeText.length))
           window.setTimeout(() => setCopied(false), 2000)
         } catch (caught) {
           reportError(caught, '复制失败')
@@ -7333,45 +7526,20 @@ nav[aria-label="Global panels"] > button > span:last-child{
               : '把 A/B/C/D 改成真实姓名，纠错和纪要都会用这个名字',
           }, h(Icon, { name: 'users', size: 12 }), h('span', null, renaming ? '取消重命名' : '说话人重命名'))
           : null,
-        props.onDiarize && props.hasAudio === true
+        // 唯一主按钮：重新转写 = 整段重转写 + 区分说话人 + 按说话人切句 + 整理稿（后台流水线）。
+        props.onEnhance
           ? h('button', {
-            key: 'diarize',
+            key: 'enhance',
             type: 'button',
-            className: 'dsm-minutes-action',
-            onClick: () => { if (typeof props.onDiarize === 'function') props.onDiarize() },
-            disabled: diarizeRunning,
-            title: '用整段录音做声纹（音色）分离，给每一段标上 S1/S2 说话人标签（需要几分钟；算过会复用缓存）',
+            className: 'dsm-minutes-action dsm-minutes-action--primary',
+            onClick: () => { if (typeof props.onEnhance === 'function') props.onEnhance() },
+            disabled: enhanceRunning,
+            title: '一次完成：重新转写 + 区分说话人 + 按说话人切句 + 整理稿（后台运行；原文保持不变）',
           },
-          diarizeRunning
+          enhanceRunning
             ? h('span', { className: 'dsm-spin', style: { width: 11, height: 11, borderWidth: 1.5 } })
-            : h(Icon, { name: 'users', size: 12 }),
-          h('span', null, diarizeRunning ? '分离中…' : '重新分离说话人'))
-          : null,
-        props.onDiarizeSplit && props.hasAudio === true
-          ? h('button', {
-            key: 'diarize-split',
-            type: 'button',
-            className: 'dsm-minutes-action',
-            onClick: () => { if (typeof props.onDiarizeSplit === 'function') props.onDiarizeSplit() },
-            disabled: diarizeRunning,
-            title: '按说话人回合重新识别并切句：一行一句、每句一个说话人（原文是 30 秒大段、两个人混在一句里时更准；多花几分钟）',
-          },
-          h(Icon, { name: 'users', size: 12 }),
-          h('span', null, diarizeRunning ? '处理中…' : '按说话人切句'))
-          : null,
-        props.onRetranscribe && props.hasAudio === true
-          ? h('button', {
-            key: 'retranscribe',
-            type: 'button',
-            className: 'dsm-minutes-action',
-            onClick: () => { if (typeof props.onRetranscribe === 'function') props.onRetranscribe() },
-            disabled: retranscribeRunning,
-            title: '用整场录音按 30 秒切片重新识别（较慢），修复实时 5 秒分片造成的碎片和漏字',
-          },
-          retranscribeRunning
-            ? h('span', { className: 'dsm-spin', style: { width: 11, height: 11, borderWidth: 1.5 } })
-            : h(Icon, { name: 'refresh', size: 12 }),
-          h('span', null, retranscribeRunning ? '重转写中…' : '整段重转写'))
+            : h(Icon, { name: 'sparkle', size: 12 }),
+          h('span', null, enhanceRunning ? '重新转写中…' : '重新转写'))
           : null,
       ]
       return h(
@@ -7380,12 +7548,31 @@ nav[aria-label="Global panels"] > button > span:last-child{
           title: '原始转写',
           icon: 'doc',
           card: true,
-          sub: speakerCount > 0 ? formatChars(text.length) + ' · ' + speakerCount + ' 位说话人' : formatChars(text.length),
+          sub: (activeView === 'polished' ? '整理稿 · ' : '') + (speakerCount > 0 ? formatChars(activeText.length) + ' · ' + speakerCount + ' 位说话人' : formatChars(activeText.length)),
           actions: h('div', { className: 'dsm-section-action-row' }, ...actions),
         },
         h(
           'div',
           { className: 'dsm-transcript dsm-transcript--card' },
+          hasPolished
+            ? h('div', { className: 'dsm-transcript-views' },
+              h('button', {
+                type: 'button',
+                className: 'dsm-transcript-view' + (activeView === 'polished' ? ' dsm-transcript-view--on' : ''),
+                onClick: () => { viewTouchedRef.current = true; setView('polished') },
+                title: '整理稿：补标点、断句、删语气词与重复；默认显示这一份',
+              }, '整理稿'),
+              h('button', {
+                type: 'button',
+                className: 'dsm-transcript-view' + (activeView === 'raw' ? ' dsm-transcript-view--on' : ''),
+                onClick: () => { viewTouchedRef.current = true; setView('raw') },
+                title: '逐字原文（含语气词与重复）',
+              }, '原文'),
+              h('span', { className: 'dsm-transcript-view-note' }, activeView === 'polished'
+                ? '转写结果（已去语气词 / 补标点），可切到原文'
+                : '逐字保留，可切回整理稿'),
+            )
+            : null,
           renaming
             ? h('div', { className: 'dsm-speaker-rename' },
               h('div', { className: 'dsm-speaker-rename-title' }, diarizedLabels
@@ -7438,11 +7625,11 @@ nav[aria-label="Global panels"] > button > span:last-child{
                 : null,
             )
             : null,
-          segments.length > 0
+          activeSegments.length > 0
             ? h(
               'div',
               { ref: scrollRef, className: 'dsm-transcript-lines' + (open ? ' dsm-transcript-lines--open' : '') },
-              ...segments.map((segment, index) => {
+              ...activeSegments.map((segment, index) => {
                 const label = typeof segment?.speaker === 'string' ? segment.speaker : ''
                 const tone = speakerTone(label)
                 const timeMark = formatTimeMark(segment?.at)
@@ -7462,9 +7649,9 @@ nav[aria-label="Global panels"] > button > span:last-child{
                 )
               }),
             )
-            : h('div', { ref: scrollRef, className: 'dsm-transcript-plain' }, text === ''
+            : h('div', { ref: scrollRef, className: 'dsm-transcript-plain' }, activeText === ''
               ? (liveActive ? '正在等待第一段识别结果…（约 6–10 秒）' : '（暂无转写文本）')
-              : text),
+              : activeText),
           diarizeStatus !== null
             ? h(
               'div',
@@ -7487,11 +7674,50 @@ nav[aria-label="Global panels"] > button > span:last-child{
                 : null,
             )
             : null,
+          enhanceStatus !== null
+            ? h(
+              'div',
+              { className: 'dsm-transcript-status' + (enhanceStatus.tone === '' ? '' : ' dsm-transcript-status--' + enhanceStatus.tone) },
+              enhanceStatus.spin === true
+                ? h('span', { className: 'dsm-spin', style: { width: 11, height: 11, borderWidth: 1.5 } })
+                : h('span', { className: 'dsm-transcript-status-dot' }),
+              h('span', { className: 'dsm-transcript-status-text' }, enhanceStatus.text),
+            )
+            : null,
+          polishStatus !== null
+            ? h(
+              'div',
+              { className: 'dsm-transcript-status' + (polishStatus.tone === '' ? '' : ' dsm-transcript-status--' + polishStatus.tone) },
+              polishStatus.spin === true
+                ? h('span', { className: 'dsm-spin', style: { width: 11, height: 11, borderWidth: 1.5 } })
+                : h('span', { className: 'dsm-transcript-status-dot' }),
+              h('span', { className: 'dsm-transcript-status-text' }, polishStatus.text),
+            )
+            : null,
+          speakerCount > 4 && (typeof props.onFixSpeakers === 'function' || typeof props.onDiarize === 'function') && liveActive !== true
+            ? h('div', { className: 'dsm-transcript-note dsm-speaker-fix' },
+              h('span', null, '识别到 ' + String(speakerCount) + ' 位说话人（实际人数可能更少）：'),
+              ...[2, 3, 4, 6].map((count) => h('button', {
+                key: 'fix-speakers-' + String(count),
+                type: 'button',
+                className: 'dsm-speaker-fix-btn',
+                disabled: diarizeRunning || enhanceRunning,
+                title: '按 ' + String(count) + ' 人重新切句并重跑识别（含纠错与整理稿）',
+                onClick: () => {
+                  if (typeof props.onFixSpeakers === 'function') { props.onFixSpeakers(count); return }
+                  if (typeof props.onDiarize === 'function') props.onDiarize(count)
+                },
+              }, '按 ' + String(count) + ' 人重跑')),
+            )
+            : null,
           estimateNote !== null
             ? h('div', { className: 'dsm-transcript-note' }, estimateNote)
             : null,
           retranscribeNote !== null
             ? h('div', { className: 'dsm-transcript-note' }, retranscribeNote)
+            : null,
+          props.hasAudio !== true && props.sourceType === 'recording' && text !== ''
+            ? h('div', { className: 'dsm-transcript-note' }, '提示：这场会议没有保存音频（旧版本导入的会议），所以无法按发音区分说话人。重新导入原音频文件后，会自动保存音频并区分 S1/S2。')
             : null,
         ),
       )
@@ -7727,59 +7953,6 @@ nav[aria-label="Global panels"] > button > span:last-child{
       )
     }
 
-    /** 转写纠错待审阅：逐行对比，勾选后应用。 */
-    function CorrectionReviewSection(props) {
-      const correction = props.correction ?? null
-      const changes = correction !== null && Array.isArray(correction.changes) ? correction.changes : []
-      const [checked, setChecked] = useState(() => changes.map(() => true))
-      useEffect(() => {
-        setChecked(changes.map(() => true))
-      }, [correction?.at])
-      if (correction === null || changes.length === 0) return null
-      const selectedCount = checked.filter((value) => value === true).length
-      return h(
-        Section,
-        {
-          title: '转写纠错待确认',
-          icon: 'check',
-          card: true,
-          sub: String(changes.length) + ' 处修改',
-          actions: h('div', { className: 'dsm-section-action-row' },
-            h('button', {
-              type: 'button',
-              className: 'dsm-btn dsm-btn--sm',
-              onClick: () => { if (typeof props.onDiscard === 'function') props.onDiscard() },
-            }, '忽略全部'),
-            h('button', {
-              type: 'button',
-              className: 'dsm-btn dsm-btn--sm dsm-btn--primary',
-              disabled: selectedCount === 0,
-              onClick: () => {
-                if (typeof props.onApply !== 'function') return
-                const accepted = checked.map((value, index) => (value === true ? index : -1)).filter((index) => index >= 0)
-                props.onApply(accepted)
-              },
-            }, '应用选中 ' + String(selectedCount) + ' 处'),
-          ),
-        },
-        h('div', { className: 'dsm-diff' },
-          ...changes.map((change, index) => h('label', { key: 'diff-' + String(index), className: 'dsm-diff-row' },
-            h('input', {
-              type: 'checkbox',
-              className: 'dsm-term-check',
-              checked: checked[index] === true,
-              onChange: () => { setChecked((previous) => previous.map((value, itemIndex) => (itemIndex === index ? value !== true : value))) },
-            }),
-            h('div', { className: 'dsm-diff-body' },
-              h('div', { className: 'dsm-diff-before' }, change.before === '' ? '（新增一行）' : change.before),
-              h('div', { className: 'dsm-diff-after' }, change.after === '' ? '（删除这一行）' : change.after),
-            ),
-          )),
-        ),
-        h('div', { className: 'dsm-hint', style: { padding: '2px 0 0' } }, '勾选要接受的修改，点「应用选中」才会替换转写；不勾的保持原文。'),
-      )
-    }
-
     function MeetingDocument(props) {
       const meeting = props.meeting
       const summary = meeting.summary
@@ -7810,11 +7983,6 @@ nav[aria-label="Global panels"] > button > span:last-child{
           onSummarize: props.onSummarize,
           summarizing: props.summarizing !== null,
           canSummarize: hasTranscript,
-        }),
-        h(CorrectionReviewSection, {
-          correction: props.correction ?? null,
-          onApply: props.onApplyCorrection,
-          onDiscard: props.onDiscardCorrection,
         }),
         summaryStartedAt !== null
           ? h(SummarizingCard, { startedAt: summaryStartedAt })
@@ -7890,11 +8058,20 @@ nav[aria-label="Global panels"] > button > span:last-child{
             onStopLive: props.onStopLive,
             onRenameSpeakers: props.onRenameSpeakers,
             hasAudio,
+            sourceType: meeting.sourceType,
             onDiarize: props.onDiarize,
             onDiarizeSplit: props.onDiarizeSplit,
             onCancelDiarize: props.onCancelDiarize,
             retranscribe: props.retranscribe,
             onRetranscribe: props.onRetranscribe,
+            enhancing: props.enhancing ?? null,
+            onEnhance: props.onEnhance,
+            onFixSpeakers: props.onFixSpeakers,
+            polishedTranscript: meeting.polishedTranscript,
+            polishedSegments: meeting.polishedSegments,
+            polishedAt: meeting.polishedAt,
+            polishing: props.polishing ?? null,
+            onPolish: props.onPolish,
           })
           : null,
         attendees.length === 0
@@ -8265,6 +8442,12 @@ nav[aria-label="Global panels"] > button > span:last-child{
       const onboardingCheckedRef = useRef(false)
       const [retranscribe, setRetranscribe] = useState(null)
       const retranscribeTimer = useRef(null)
+      // 整理稿（LLM 补标点/去语气词，另存不替换原文）任务进度
+      const [polish, setPolish] = useState(null)
+      const polishTimer = useRef(null)
+      // 一键「重新转写」流水线进度（按说话人切句 + 纠错 + 整理稿）
+      const [enhance, setEnhance] = useState(null)
+      const enhanceTimer = useRef(null)
       // 停止录音后底层会用声纹重新分离说话人（几秒到一分钟）：
       // 这里轮询标签是否已从 A/B/C/D 变成 S1/S2…，并把进度显示在「原始转写」卡片上。
       const [diarize, setDiarize] = useState(null)
@@ -8374,6 +8557,18 @@ nav[aria-label="Global panels"] > button > span:last-child{
           retranscribeTimer.current = null
         }
       }
+      const stopPolishPolling = () => {
+        if (polishTimer.current !== null) {
+          window.clearInterval(polishTimer.current)
+          polishTimer.current = null
+        }
+      }
+      const stopEnhancePolling = () => {
+        if (enhanceTimer.current !== null) {
+          window.clearInterval(enhanceTimer.current)
+          enhanceTimer.current = null
+        }
+      }
 
       const stopDiarizePolling = () => {
         if (diarizeTimer.current !== null) {
@@ -8394,6 +8589,8 @@ nav[aria-label="Global panels"] > button > span:last-child{
           document.removeEventListener('visibilitychange', onVisible)
           if (retranscribeTimer.current !== null) window.clearInterval(retranscribeTimer.current)
           if (diarizeTimer.current !== null) window.clearInterval(diarizeTimer.current)
+          if (polishTimer.current !== null) window.clearInterval(polishTimer.current)
+          if (enhanceTimer.current !== null) window.clearInterval(enhanceTimer.current)
         }
       }, [])
 
@@ -8406,6 +8603,42 @@ nav[aria-label="Global panels"] > button > span:last-child{
         if (diarizeRun !== null && diarizeRun.meetingId === selected.id) return diarizeRun
         if (diarize !== null && diarize.meetingId === selected.id) return diarize
         return null
+      })()
+      const polishForSelected = (() => {
+        if (selected === null) return null
+        if (polish !== null && polish.meetingId === selected.id) return polish
+        // 页面刷新/切走再回来：从 /state 的 polishing 快照恢复“正在生成整理稿”的状态。
+        const projected = Array.isArray(state.data?.meetings)
+          ? state.data.meetings.find((item) => item.id === selected.id)
+          : null
+        const job = projected?.polishing ?? null
+        if (job === null || job === undefined) return null
+        return {
+          meetingId: selected.id,
+          status: job.status,
+          done: Number(job.done) || 0,
+          total: Number(job.total) || 0,
+          error: job.error ?? null,
+          note: job.note ?? null,
+        }
+      })()
+      const enhanceForSelected = (() => {
+        if (selected === null) return null
+        if (enhance !== null && enhance.meetingId === selected.id) return enhance
+        // 首次转写自动流水线（导入/停止录音）没有本地点击记录：从 /state 快照恢复进度。
+        const projected = Array.isArray(state.data?.meetings)
+          ? state.data.meetings.find((item) => item.id === selected.id)
+          : null
+        const job = projected?.enhancing ?? null
+        if (job === null || job === undefined) return null
+        return {
+          meetingId: selected.id,
+          status: job.status,
+          stage: typeof job.stage === 'string' ? job.stage : '',
+          startedAt: Number(job.startedAt) || 0,
+          error: job.error ?? null,
+          note: job.note ?? null,
+        }
       })()
       const speech = state.speech ?? state.data?.speech
       const speechAvailable = speechUsable(speech)
@@ -8559,35 +8792,6 @@ nav[aria-label="Global panels"] > button > span:last-child{
         }
       }
 
-      /** 整段重转写：POST 启动后台任务，每 1.5 秒查进度；完成后刷新会议详情。 */
-      const applyCorrection = async (accepted) => {
-        const meeting = selected
-        if (!meeting) return
-        try {
-          const payload = await requestJson(`/meetings/${encodeURIComponent(meeting.id)}/correction/apply`, {
-            method: 'POST',
-            body: Array.isArray(accepted) ? { accepted } : {},
-          })
-          if (payload.meeting) commit({ meeting: payload.meeting, selectedId: meeting.id })
-          await refreshList()
-          notifySuccess('已应用纠错', '接受了 ' + String(payload.applied ?? accepted?.length ?? 0) + ' 处修改')
-        } catch (caught) {
-          reportError(caught, '应用纠错失败')
-        }
-      }
-
-      const discardCorrection = async () => {
-        const meeting = selected
-        if (!meeting) return
-        try {
-          const payload = await requestJson(`/meetings/${encodeURIComponent(meeting.id)}/correction/discard`, { method: 'POST', body: {} })
-          if (payload.meeting) commit({ meeting: payload.meeting, selectedId: meeting.id })
-          notify('info', '已忽略本次纠错', '保留原转写')
-        } catch (caught) {
-          reportError(caught, '忽略纠错失败')
-        }
-      }
-
       const renameSpeakers = async (names) => {
         const meeting = selected
         if (!meeting) return
@@ -8604,6 +8808,7 @@ nav[aria-label="Global panels"] > button > span:last-child{
         }
       }
 
+      /** 整段重转写：POST 启动后台任务，每 1.5 秒查进度；完成后刷新会议详情。 */
       const startRetranscribe = async () => {
         const meeting = selected
         if (!meeting || retranscribe?.status === 'running' || retranscribe?.status === 'starting') return
@@ -8644,6 +8849,104 @@ nav[aria-label="Global panels"] > button > span:last-child{
         } catch (error) {
           setRetranscribe({ meetingId: id, status: 'error', done: 0, total: 0, error: messageOf(error), note: null })
           notify('warn', '整段重转写启动失败', messageOf(error))
+        }
+      }
+
+      /** 生成/重新生成整理稿：宿主在后台逐段整理（补标点、去语气词），这里只轮询进度。 */
+      const startPolish = async () => {
+        const meeting = selected
+        if (!meeting || polish?.status === 'running' || polish?.status === 'starting') return
+        const id = meeting.id
+        setPolish({ meetingId: id, status: 'starting', done: 0, total: 0, error: null, note: null })
+        try {
+          const payload = await requestJson(`/meetings/${encodeURIComponent(id)}/polish`, { method: 'POST' })
+          const job = payload?.job ?? {}
+          setPolish({ meetingId: id, status: 'running', done: Number(job.done) || 0, total: Number(job.total) || 0, error: null, note: null })
+          stopPolishPolling()
+          polishTimer.current = window.setInterval(async () => {
+            try {
+              const statusPayload = await requestJson(`/meetings/${encodeURIComponent(id)}/polish`)
+              const current = statusPayload?.job ?? {}
+              const status = typeof current.status === 'string' ? current.status : 'running'
+              setPolish({
+                meetingId: id,
+                status,
+                done: Number(current.done) || 0,
+                total: Number(current.total) || 0,
+                error: typeof current.error === 'string' ? current.error : null,
+                note: typeof current.note === 'string' ? current.note : null,
+              })
+              if (status !== 'running') {
+                stopPolishPolling()
+                if (status === 'done') {
+                  await refreshAll()
+                  await loadMeeting(id, { quiet: true }).catch(() => {})
+                }
+              }
+            } catch (error) {
+              stopPolishPolling()
+              setPolish((previous) => (previous === null ? previous : { ...previous, status: 'error', error: messageOf(error) }))
+            }
+          }, 1500)
+        } catch (error) {
+          setPolish({ meetingId: id, status: 'error', done: 0, total: 0, error: messageOf(error), note: null })
+        }
+      }
+
+      /** 一键「重新转写」：宿主流水线依次做 按说话人切句（含重识别）→ 纠错 → 整理稿。 */
+      const startEnhance = async (speakerCount) => {
+        const meeting = selected
+        if (!meeting || enhance?.status === 'running' || enhance?.status === 'starting') return
+        const id = meeting.id
+        const forced = Number(speakerCount) > 0 ? Math.round(Number(speakerCount)) : 0
+        setEnhance({
+          meetingId: id,
+          status: 'starting',
+          stage: forced > 0 ? '准备中（按 ' + String(forced) + ' 人切句）…' : '准备中…',
+          startedAt: Date.now(),
+          error: null,
+        })
+        try {
+          const payload = await requestJson(`/meetings/${encodeURIComponent(id)}/enhance`, {
+            method: 'POST',
+            body: forced > 0 ? { speakers: forced } : {},
+          })
+          const job = payload?.job ?? {}
+          setEnhance({
+            meetingId: id,
+            status: 'running',
+            stage: typeof job.stage === 'string' ? job.stage : '准备中…',
+            startedAt: Number(job.startedAt) || Date.now(),
+            error: null,
+          })
+          stopEnhancePolling()
+          enhanceTimer.current = window.setInterval(async () => {
+            try {
+              const statusPayload = await requestJson(`/meetings/${encodeURIComponent(id)}/enhance`)
+              const current = statusPayload?.job ?? {}
+              const status = typeof current.status === 'string' ? current.status : 'running'
+              setEnhance({
+                meetingId: id,
+                status,
+                stage: typeof current.stage === 'string' ? current.stage : '',
+                startedAt: Number(current.startedAt) || Date.now(),
+                error: typeof current.error === 'string' ? current.error : null,
+                note: typeof current.note === 'string' ? current.note : null,
+              })
+              if (status !== 'running') {
+                stopEnhancePolling()
+                if (status === 'done') {
+                  await refreshAll()
+                  await loadMeeting(id, { quiet: true }).catch(() => {})
+                }
+              }
+            } catch (error) {
+              stopEnhancePolling()
+              setEnhance((previous) => (previous === null ? previous : { ...previous, status: 'error', error: messageOf(error) }))
+            }
+          }, 1500)
+        } catch (error) {
+          setEnhance({ meetingId: id, status: 'error', stage: '', startedAt: Date.now(), error: messageOf(error) })
         }
       }
 
@@ -8846,12 +9149,14 @@ nav[aria-label="Global panels"] > button > span:last-child{
               recordDisabled: !speechAvailable,
               retranscribe: retranscribe !== null && retranscribe.meetingId === selected.id ? retranscribe : null,
               onRetranscribe: startRetranscribe,
+              polishing: polishForSelected,
+              onPolish: startPolish,
+              enhancing: enhanceForSelected,
+              onEnhance: startEnhance,
+              onFixSpeakers: (count) => startEnhance(count),
               onDiarize: startDiarize,
               onDiarizeSplit: () => startDiarize(0, { mode: 'turns' }),
               onCancelDiarize: cancelDiarize,
-              correction: selected.correction ?? null,
-              onApplyCorrection: applyCorrection,
-              onDiscardCorrection: discardCorrection,
               onRenameSpeakers: renameSpeakers,
               live: liveMeeting,
               diarizing: diarizeForSelected,
@@ -8943,6 +9248,10 @@ nav[aria-label="Global panels"] > button > span:last-child{
             onSummarize: (meetingId) => {
               closeDialog()
               void openSummarize(meetingId, false)
+            },
+            onOpenMeeting: (meetingId) => {
+              closeDialog()
+              void selectMeeting(meetingId)
             },
             onOpenTextImport: () => { setDialog('import') },
           })

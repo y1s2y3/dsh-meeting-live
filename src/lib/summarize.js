@@ -11,6 +11,8 @@
  */
 
 import { normalizeSummary, parseSummaryJson } from './model.js'
+import { findHomophoneCandidates } from './near-homophone.js'
+import { applyTermReplacements, isHanziSubsequence } from './term-replace.js'
 
 /** Maximum characters of transcript sent to the model in one request. */
 const MAX_TRANSCRIPT_CHARS = 140_000
@@ -404,6 +406,54 @@ export function resolveRoute(ctx, options = {}) {
 }
 
 /**
+ * 解析模型返回的 JSON 数组（容忍 ```json 围栏与前后解释文字）。
+ * @param text - 模型原始输出。
+ * @returns 数组或 null。
+ */
+export function parseJsonArrayLoose(text) {
+  const raw = String(text ?? '').trim()
+  if (raw === '') return null
+  const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(raw)
+  const body = fenced !== null ? fenced[1].trim() : raw
+  const start = body.indexOf('[')
+  const end = body.lastIndexOf(']')
+  if (start < 0 || end <= start) return null
+  try {
+    const parsed = JSON.parse(body.slice(start, end + 1))
+    return Array.isArray(parsed) ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 把转写分段切成「整理稿」的调用批次（按字数 + 条数双上限）。
+ * @param segments - `[{ text }]`。
+ * @param options - `{ maxChars = 2200, maxItems = 12 }`。
+ * @returns 二维数组；顺序与输入一致。
+ */
+export function planPolishBatches(segments, options = {}) {
+  const rows = Array.isArray(segments) ? segments : []
+  const maxChars = Number(options.maxChars) > 0 ? Number(options.maxChars) : 2200
+  const maxItems = Number(options.maxItems) > 0 ? Number(options.maxItems) : 12
+  const batches = []
+  let current = []
+  let chars = 0
+  for (const row of rows) {
+    const length = String(row?.text ?? '').length
+    if (current.length > 0 && (current.length >= maxItems || chars + length > maxChars)) {
+      batches.push(current)
+      current = []
+      chars = 0
+    }
+    current.push(row)
+    chars += length
+  }
+  if (current.length > 0) batches.push(current)
+  return batches
+}
+
+/**
  * Create the summarizer.
  * @param options - `ctx` (host Cordis context), `logger` (optional).
  */
@@ -587,7 +637,11 @@ export function createSummarizer(options) {
   }
 
   /**
-   * 用 LLM 对转写做一次"只改错别字/术语/人名"的纠错。
+   * 转写纠错（两步分治）：
+   *   ① LLM 只补标点/断句、删重复与语气词——严格校验输出汉字只是原文的子序列，
+   *      模型一旦改动了任何汉字（同音替换、改写、加词）就整段回退，保证不改意；
+   *   ② 术语纠错用规则替换（同音 + 长度 ≥3 + 右侧是术语表里的正确写法），
+   *      可追溯、不经模型，不会把人名误改成机构名。
    * 失败时抛错，调用方保留原文。
    */
   async function correctTranscript(meeting, options = {}) {
@@ -595,15 +649,16 @@ export function createSummarizer(options) {
     if (raw.trim() === '') throw new Error('没有可纠错的转写文本')
     const custom = options.custom ?? null
     const terms = Array.isArray(options.terms) ? options.terms : []
-    const context = typeof options.context === 'string' ? options.context.trim() : ''
+    /** 转写整理强度：light 只补标点/删重复；polish 再加删语气词、合并半截句。 */
+    const style = options.style === 'polish' ? 'polish' : 'light'
     const instruction = [
-      '你是中文会议转写的校对员。请只修正错别字、同音字、专有名词（术语/系统名/人名）与明显断词，',
-      '不要改写句式、不要删减内容、不要总结、不要添加原文没有的信息。',
-      '保持原有的换行与说话人标记（如 S1：、A：）不变。',
-      '如果原文没有标点（Paraformer 输出通常无标点），请补全逗号、句号、问号等标点并合理断句。',
-      terms.length > 0 ? '优先使用这些术语的正确写法：' + terms.join('、') : '',
-      context !== '' ? '这些是相关历史会议的结论，仅用于帮助判断专有名词与同音词，不要照抄其内容：\n' + context : '',
-      '只输出校对后的全文，不要解释。',
+      '你是中文会议转写的「标点员」，只负责补标点和清理重复，不负责改字。',
+      style === 'polish'
+        ? '只做三件事：① 补全中文标点并合理断句；② 删除语气词与口头禅（嗯、呃、啊、额、哦、噢、呀、呢、吧、嘛、唉、哎、那个、这个、就是、然后；只在这些词明显是口头禅时删除）与连续重复的字词；③ 把半截句用标点连起来。'
+        : '只做两件事：① 补全中文标点并合理断句；② 删除连续重复的字词（如「你你你」→「你」）。',
+      '禁止：修改任何汉字（错别字、同音字、专有名词、数字都保持原样）、新增文字、替换词语、改写句式、翻译、总结。',
+      '保持说话人标记（如 S1：、A：）与时间信息不变。',
+      '只输出处理好标点的全文，不要解释。',
     ].filter((line) => line !== '').join('\n')
     const messages = [{ role: 'user', content: [{ type: 'text', text: buildUserPrompt({ ...meeting, transcript: raw }) }] }]
     const result = custom !== null
@@ -611,9 +666,110 @@ export function createSummarizer(options) {
       : await callModel(messages, instruction, options.signal, options.selection ?? null)
     const text = String(result?.text ?? '').trim()
     if (text === '') throw new Error('纠错模型没有返回内容')
-    const ratio = text.length / Math.max(1, raw.length)
-    if (ratio < 0.7 || ratio > 1.3) throw new Error('纠错结果长度异常（' + ratio.toFixed(2) + ' 倍），已保留原文')
-    return text
+
+    // ① 汉字一致性校验：输出汉字必须是原文的子序列（只允许删除，不允许替换/新增）。
+    let safeText = raw
+    if (isHanziSubsequence(raw, text)) {
+      safeText = text
+    } else {
+      logger?.warn?.('meeting-minutes: correction rejected (model changed hanzi), keeping original text')
+    }
+
+    // ② 规则替换术语：同音、长度 ≥3、右侧是术语表里的正确写法。
+    const candidates = findHomophoneCandidates(safeText, terms)
+    const replaced = applyTermReplacements(safeText, candidates, terms)
+    if (replaced.applied.length > 0) {
+      logger?.info?.('meeting-minutes: term replacements applied: '
+        + replaced.applied.map((item) => item.wrong + '→' + item.right).join('、'))
+    }
+    return replaced.text
+  }
+
+  /**
+   * 「整理稿」：逐段补标点、断句、删语气词与连续重复。
+   *
+   * 与「转写纠错」的区别：
+   *   - 纠错会替换/纠正汉字（同音字、术语），整理稿**只允许删除汉字**、只加标点，
+   *     每一段都用 {@link isHanziSubsequence} 校验，模型改了字就整段回退原文；
+   *   - 纠错是替换原文，整理稿是**另存一份**（polishedSegments / polishedTranscript），原文不动；
+   *   - 分段逐批调用模型（默认每批 ≤2200 字 / 12 段），避免长会议一次输出被截断。
+   *
+   * @param segments - `[{ speaker, text, at }]`。
+   * @param options - `{ selection, custom, signal, onProgress, maxChars, maxItems }`。
+   * @returns `{ segments, total, changed, fallback, batches }`；`fallback` 是被回退的段数。
+   */
+  async function polishSegments(segments, options = {}) {
+    const rows = (Array.isArray(segments) ? segments : [])
+      .map((segment, index) => ({
+        index,
+        speaker: typeof segment?.speaker === 'string' ? segment.speaker : '',
+        at: Math.max(0, Math.round(Number(segment?.at) || 0)),
+        text: String(segment?.text ?? ''),
+      }))
+      .filter((row) => row.text.trim() !== '')
+    if (rows.length === 0) throw new Error('没有可整理的转写分段')
+    const custom = options.custom ?? null
+    const signal = options.signal
+    const onProgress = typeof options.onProgress === 'function' ? options.onProgress : null
+    const batches = planPolishBatches(rows, options)
+    const polished = new Map()
+    const instruction = [
+      '你是中文会议转写的「整理员」，只做标点与口头语清理，绝对不改字。',
+      '① 给每段补全中文标点并合理断句（句号、逗号、问号、感叹号、分号、冒号）。',
+      '② 删除语气词与口头禅：嗯、呃、啊、额、哦、噢、呀、呢、吧、嘛、唉、哎、那个、这个、就是、然后（只在这些词明显是口头禅时删除，不要删掉有实际意义的词）。',
+      '③ 删除连续重复的字词：你你你→你、提提意见→提意见、我我我→我、好好好→好。',
+      '④ 禁止：新增任何汉字、替换或改写词语、纠正错别字、翻译、总结、合并或拆分条目。',
+      '⑤ 英文缩写、数字、专有名词、人名保持原样，只允许调整它们周围的标点。',
+      '输出：严格 JSON 数组，形如 [{"id":0,"text":"整理后的文字"}]；只输出 JSON，不要解释。',
+    ].join('\n')
+    let done = 0
+    let changed = 0
+    let fallback = 0
+    for (const batch of batches) {
+      if (signal?.aborted) throw new Error('整理稿生成已取消')
+      const payload = batch.map((row) => ({ id: row.index, text: row.text }))
+      const messages = [{ role: 'user', content: [{ type: 'text', text: JSON.stringify(payload) }] }]
+      let items = null
+      try {
+        const result = custom !== null
+          ? await callCustomModel(messages, instruction, custom, signal)
+          : await callModel(messages, instruction, signal, options.selection ?? null, { maxTokens: 8192 })
+        items = parseJsonArrayLoose(result?.text)
+      } catch (error) {
+        if (signal?.aborted) throw error
+        logger?.warn?.(`meeting-minutes: polish batch failed: ${error instanceof Error ? error.message : String(error)}`)
+        items = null
+      }
+      if (items !== null) {
+        const byId = new Map()
+        for (const item of items) {
+          const id = Number(item?.id)
+          if (!Number.isInteger(id) || typeof item?.text !== 'string') continue
+          byId.set(id, item.text)
+        }
+        for (const row of batch) {
+          const candidate = byId.get(row.index)
+          if (candidate === undefined) continue
+          const clean = candidate.trim()
+          if (clean === '' || clean === row.text) continue
+          // 只允许删汉字 + 加标点；模型一旦改字（同音替换、改写）就整段回退。
+          if (isHanziSubsequence(row.text, clean) !== true) {
+            fallback += 1
+            continue
+          }
+          polished.set(row.index, clean)
+          changed += 1
+        }
+      }
+      done += batch.length
+      if (onProgress !== null) onProgress({ done, total: rows.length })
+    }
+    const resultSegments = (Array.isArray(segments) ? segments : []).map((segment, index) => ({
+      speaker: typeof segment?.speaker === 'string' ? segment.speaker : '',
+      at: Math.max(0, Math.round(Number(segment?.at) || 0)),
+      text: polished.get(index) ?? String(segment?.text ?? ''),
+    }))
+    return { segments: resultSegments, total: rows.length, changed, fallback, batches: batches.length }
   }
 
   /**
@@ -669,5 +825,5 @@ export function createSummarizer(options) {
     }
   }
 
-  return { summarize, describeRoute, correctTranscript, extractTodos, extractTerms, generateDigest }
+  return { summarize, describeRoute, correctTranscript, polishSegments, extractTodos, extractTerms, generateDigest }
 }
