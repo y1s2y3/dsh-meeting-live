@@ -17,7 +17,7 @@ import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, openSync, readFileSync, readdirSync, unlinkSync } from 'node:fs'
 import { readFile, unlink } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import { promisify } from 'node:util'
 
@@ -27,6 +27,16 @@ const execFileAsync = promisify(execFile)
 
 /** 宿主语音识别服务在 Cordis 里的注册名。 */
 export const SPEECH_SERVICE = 'speechToText'
+
+/**
+ * 提供 `speechToText` 服务的官方组件包名。
+ *
+ * 该组件**不在**桌面端的默认模板里，只存在于 profile 的启用清单
+ * （`dsh.profile.bundles`）。桌面端大版本升级、或升级失败后走「恢复模式 →
+ * 重置」时，它会被整条摘掉且不进「已停用」台账——表现为语音识别突然不可用，
+ * 但模型文件仍在本机。诊断函数据此给出可执行的修复提示。
+ */
+const SPEECH_BUNDLE = '@deepseek-ai/dsh-experimental-voice-input-bundle'
 
 /** provider 默认上限：4MB ≈ 131 秒 16kHz 单声道 PCM16。 */
 export const DEFAULT_MAX_AUDIO_BYTES = 4 * 1024 * 1024
@@ -302,11 +312,60 @@ export function createAsr({ ctx, config = {} } = {}) {
     }
   }
 
-  /** 构造契约里的不可用 speech 形状。 */
-  function unavailable(error) {
+  /**
+   * 诊断「语音识别服务为什么没起来」。
+   *
+   * 最常见原因：桌面端升级 / 恢复模式重置把语音输入组件从 profile 的启用清单
+   * 里摘掉了。此时服务不注册、但模型文件还在本机，重启也没用，用户只能看到
+   * 一句「不可用」。这里读各 profile 的 manifest 判断，并给出可执行的修复提示。
+   *
+   * @returns `{ profilePath, hint }`；判断不了时返回 null。
+   */
+  function diagnoseSpeechServiceMissing() {
+    try {
+      const configuredHome = process.env.DSH_HOME
+      const home =
+        typeof configuredHome === 'string' && configuredHome.trim() !== ''
+          ? configuredHome.trim()
+          : join(homedir(), '.dsh')
+      const profilesDir = join(home, 'profiles')
+      if (!existsSync(profilesDir)) return null
+      for (const entry of readdirSync(profilesDir, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue
+        const manifest = join(profilesDir, entry.name, 'package.json')
+        if (!existsSync(manifest)) continue
+        let bundles = []
+        try {
+          const parsed = JSON.parse(readFileSync(manifest, 'utf8'))
+          const list = parsed?.dsh?.profile?.bundles
+          bundles = Array.isArray(list) ? list : []
+        } catch {
+          continue
+        }
+        // 只诊断「已配置且在用」的 profile，跳过空清单的模板。
+        if (bundles.length === 0) continue
+        if (bundles.includes(SPEECH_BUNDLE)) continue
+        return {
+          profilePath: manifest,
+          hint:
+            `语音识别组件被禁用了（通常是桌面端升级或「恢复模式 → 重置」把它从启用清单摘掉，` +
+            `组件不会出现在「已停用」列表里，所以很难发现）。修复：把 "${SPEECH_BUNDLE}" 加回 ` +
+            `${manifest} 的 dsh.profile.bundles，然后完全退出并重启桌面端；` +
+            `模型文件还在本机，不用重新下载。`,
+        }
+      }
+    } catch {
+      // 诊断本身失败时不影响主流程，退回通用文案
+    }
+    return null
+  }
+
+  /** 构造契约里的不可用 speech 形状；`extra` 可带诊断字段。 */
+  function unavailable(error, extra = {}) {
     return {
       available: false,
       error,
+      ...extra,
       providers: [],
       selection: { providerId: null, language: 'zh' },
       maxAudioBytes: 0,
@@ -314,10 +373,14 @@ export function createAsr({ ctx, config = {} } = {}) {
     }
   }
 
-  /** 服务缺失时统一抛这个错。 */
+  /** 服务缺失时统一抛这个错（附带可执行的修复提示）。 */
   function requireService() {
     const speech = service()
-    if (speech === null) throw new Error('本机语音识别服务未启用，无法转写音频')
+    if (speech === null) {
+      const diagnosis = diagnoseSpeechServiceMissing()
+      const suffix = diagnosis === null ? '' : `\n${diagnosis.hint}`
+      throw new Error(`本机语音识别服务未启用，无法转写音频${suffix}`)
+    }
     return speech
   }
 
@@ -348,7 +411,17 @@ export function createAsr({ ctx, config = {} } = {}) {
    */
   function status() {
     const speech = service()
-    if (speech === null) return unavailable('本机语音识别服务未启用')
+    if (speech === null) {
+      const diagnosis = diagnoseSpeechServiceMissing()
+      if (diagnosis !== null) {
+        return unavailable('语音识别组件未启用', {
+          reason: 'speech-bundle-disabled',
+          hint: diagnosis.hint,
+          profilePath: diagnosis.profilePath,
+        })
+      }
+      return unavailable('本机语音识别服务未启用')
+    }
 
     let snapshot
     try {

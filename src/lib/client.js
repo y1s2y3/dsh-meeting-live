@@ -6275,7 +6275,9 @@ nav[aria-label="Global panels"] > button > span:last-child{
               className: 'dsm-hint dsm-hint--warn',
             }, speech === null
               ? '正在检查语音识别服务…'
-              : '本机语音识别服务不可用，录音按钮不可用；请改用「导入纪要」的文本方式。'),
+              : (typeof speech?.hint === 'string' && speech.hint !== ''
+                ? speech.hint
+                : '本机语音识别服务不可用，录音按钮不可用；请改用「导入纪要」的文本方式。')),
           tab === 'file'
             ? h(
               'div',
@@ -8146,7 +8148,9 @@ nav[aria-label="Global panels"] > button > span:last-child{
       if (!speechUsable(speech)) {
         return h('span', {
           className: 'dsm-chip dsm-chip--warn',
-          title: typeof speech?.error === 'string' ? speech.error : '本机未配置语音识别服务',
+          title: typeof speech?.hint === 'string' && speech.hint !== ''
+            ? speech.hint
+            : (typeof speech?.error === 'string' ? speech.error : '本机未配置语音识别服务'),
         }, '语音识别：不可用')
       }
       const phase = provider?.phase ?? 'unprepared'
