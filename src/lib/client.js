@@ -4588,7 +4588,17 @@ nav[aria-label="Global panels"] > button > span:last-child{
               '中文长句与专业词更稳；配合 pyannote + cam++ 可输出 S1/S2 真说话人，音频不出本机',
               modelReady('paraformer')
                 ? h('span', { className: 'dsm-set-badge dsm-set-badge--ok' }, '已就绪')
-                : h('span', { className: 'dsm-set-badge' }, '未下载'),
+                : h('button', {
+                  type: 'button',
+                  className: 'dsm-btn dsm-btn--sm dsm-btn--primary',
+                  disabled: downloading !== '',
+                  onClick: (event) => {
+                    // 直接下载并切到该语言：装完列表里就是「已安装」，不用再手动切一次。
+                    event.stopPropagation()
+                    updateTranscribe({ provider: 'paraformer-local', localModel: 'mandarin' })
+                    void downloadModel('paraformer')
+                  },
+                }, downloading === 'paraformer' ? '下载中…' : '下载'),
             )
             : null,
           transcribeMode === 'local'
@@ -4599,7 +4609,17 @@ nav[aria-label="Global panels"] > button > span:last-child{
               'WenetSpeech-Yue 训练的粤语模型，中粤英混说更稳；同样支持说话人分离，音频不出本机',
               modelReady('cantonese')
                 ? h('span', { className: 'dsm-set-badge dsm-set-badge--ok' }, '已就绪')
-                : h('span', { className: 'dsm-set-badge' }, '未下载'),
+                : h('button', {
+                  type: 'button',
+                  className: 'dsm-btn dsm-btn--sm dsm-btn--primary',
+                  disabled: downloading !== '',
+                  onClick: (event) => {
+                    // 直接下载并切到粤语：装完列表里就是「已安装」，不用再手动切一次。
+                    event.stopPropagation()
+                    updateTranscribe({ provider: 'paraformer-local', localModel: 'cantonese' })
+                    void downloadModel('cantonese')
+                  },
+                }, downloading === 'cantonese' ? '下载中…' : '下载'),
             )
             : null,
           transcribeMode === 'local' ? h('div', { className: 'dsm-set-models' },
