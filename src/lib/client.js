@@ -497,6 +497,9 @@ button.dsm-chip:hover:not(:disabled){color:var(--dsw-alias-label-primary);border
 .dsm-set-model-name{font-size:12px;line-height:17px;color:#0F172A}
 .dsm-set-model-size{font-size:10.5px;line-height:15px;color:#8A94A6}
 .dsm-set-model-progress{font-size:11px;color:#2563EB}
+.dsm-set-model-progress-box{display:flex;flex-direction:column;align-items:flex-end;gap:4px;min-width:132px}
+.dsm-set-model-bar{width:132px;height:6px;border-radius:999px;background:#E5E7EB;overflow:hidden}
+.dsm-set-model-bar-inner{height:100%;border-radius:999px;background:#2563EB;transition:width .3s ease}
 .dsm-set-model-actions{display:flex;gap:6px;align-items:center}
 .dsm-set-dot{width:6px;height:6px;border-radius:50%;background:#CBD5E1;display:inline-block;margin-right:4px}
 .dsm-set-dot--on{background:#22A06B}
@@ -4526,6 +4529,14 @@ nav[aria-label="Global panels"] > button > span:last-child{
       const asrModelReady = modelReady('paraformer') || modelReady('cantonese')
       const downloadingState = modelsState?.downloading ?? null
       const percent = typeof downloadingState?.percent === 'number' ? downloadingState.percent : 0
+      // 进度文案里带上已下载 / 总大小，让用户知道还剩多少。
+      const downloadingSizeText = (() => {
+        if (downloadingState === null || typeof downloadingState !== 'object') return ''
+        const received = Number(downloadingState.received) || 0
+        const total = Number(downloadingState.total) || 0
+        if (!(total > 0)) return ''
+        return '（' + (received / 1048576).toFixed(1) + ' / ' + (total / 1048576).toFixed(1) + ' MB）'
+      })()
 
       const radioRow = (checked, onSelect, title, desc, right) => h(
         'div',
@@ -4598,7 +4609,7 @@ nav[aria-label="Global panels"] > button > span:last-child{
                     updateTranscribe({ provider: 'paraformer-local', localModel: 'mandarin' })
                     void downloadModel('paraformer')
                   },
-                }, downloading === 'paraformer' ? '下载中…' : '下载'),
+                }, downloading === 'paraformer' ? '下载中 ' + String(percent) + '%' : '下载'),
             )
             : null,
           transcribeMode === 'local'
@@ -4619,7 +4630,7 @@ nav[aria-label="Global panels"] > button > span:last-child{
                     updateTranscribe({ provider: 'paraformer-local', localModel: 'cantonese' })
                     void downloadModel('cantonese')
                   },
-                }, downloading === 'cantonese' ? '下载中…' : '下载'),
+                }, downloading === 'cantonese' ? '下载中 ' + String(percent) + '%' : '下载'),
             )
             : null,
           transcribeMode === 'local' ? h('div', { className: 'dsm-set-models' },
@@ -4639,7 +4650,13 @@ nav[aria-label="Global panels"] > button > span:last-child{
                 h('span', { className: 'dsm-set-model-size' }, modelReady(kind) ? '已安装' : size),
               ),
               downloadingState !== null && downloadingState.kind === kind
-                ? h('span', { className: 'dsm-set-model-progress' }, '下载中 ' + String(percent) + '%')
+                ? h('div', { className: 'dsm-set-model-progress-box' },
+                  h('span', { className: 'dsm-set-model-progress' }, '下载中 ' + String(percent) + '%' + downloadingSizeText),
+                  h('div', { className: 'dsm-set-model-bar' }, h('div', {
+                    className: 'dsm-set-model-bar-inner',
+                    style: { width: String(Math.max(0, Math.min(100, percent))) + '%' },
+                  })),
+                )
                 : (modelReady(kind)
                   ? h('div', { className: 'dsm-set-model-actions' },
                     h('button', {
@@ -4659,7 +4676,7 @@ nav[aria-label="Global panels"] > button > span:last-child{
                     className: 'dsm-btn dsm-btn--sm dsm-btn--primary',
                     disabled: downloading !== '',
                     onClick: () => { void downloadModel(kind) },
-                  }, downloading === kind ? '下载中…' : '下载')),
+                  }, downloading === kind ? '下载中 ' + String(percent) + '%' : '下载')),
             )),
           )
             : null,
