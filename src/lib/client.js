@@ -4135,9 +4135,21 @@ nav[aria-label="Global panels"] > button > span:last-child{
 
       const downloadMissRef = useRef(0)
 
+      // 页面刷新 / 热重载后，本地「正在下载」状态会重置；只要宿主还在下载就恢复跟踪，
+      // 避免按钮变回「下载」、进度停住。
       useEffect(() => {
-        if (downloading === '') return undefined
-        const kind = downloading
+        if (downloading !== '') return
+        const activeKind = modelsState?.downloading?.kind
+        if (typeof activeKind === 'string' && activeKind !== '') setDownloading(activeKind)
+      }, [downloading, modelsState?.downloading?.kind])
+
+      useEffect(() => {
+        // 本地跟踪中，或宿主仍在下载，都继续轮询（刷新后也能恢复进度）。
+        const activeKind = downloading !== ''
+          ? downloading
+          : (typeof modelsState?.downloading?.kind === 'string' ? modelsState.downloading.kind : '')
+        if (activeKind === '') return undefined
+        const kind = activeKind
         const timer = window.setInterval(() => {
           void requestJson('/models/status').then((payload) => {
             if (!mountedRef.current) return
@@ -4164,7 +4176,7 @@ nav[aria-label="Global panels"] > button > span:last-child{
           }).catch(() => {})
         }, 1500)
         return () => { window.clearInterval(timer) }
-      }, [downloading])
+      }, [downloading, modelsState?.downloading?.kind])
 
       const settings = settingsData ?? {
         transcribe: { provider: 'sensevoice-local', cloud: { iflytek: {}, tencent: {}, aliyun: {} } },
@@ -4539,6 +4551,12 @@ nav[aria-label="Global panels"] > button > span:last-child{
         if (!(total > 0)) return ''
         return '（' + (received / 1048576).toFixed(1) + ' / ' + (total / 1048576).toFixed(1) + ' MB）'
       })()
+      // 以宿主上报的下载状态为准：页面刷新/热重载后本地 downloading 会丢，
+      // 但宿主可能仍在下载（否则按钮会变回「下载」、进度也不再走）。
+      const downloadingKind = downloadingState !== null && typeof downloadingState.kind === 'string' && downloadingState.kind !== ''
+        ? downloadingState.kind
+        : (downloading !== '' ? downloading : '')
+      const downloadingPercent = typeof downloadingState?.percent === 'number' ? downloadingState.percent : percent
 
       const radioRow = (checked, onSelect, title, desc, right) => h(
         'div',
@@ -4604,14 +4622,14 @@ nav[aria-label="Global panels"] > button > span:last-child{
                 : h('button', {
                   type: 'button',
                   className: 'dsm-btn dsm-btn--sm dsm-btn--primary',
-                  disabled: downloading !== '',
+                  disabled: downloadingKind !== '',
                   onClick: (event) => {
                     // 直接下载并切到该语言：装完列表里就是「已安装」，不用再手动切一次。
                     event.stopPropagation()
                     updateTranscribe({ provider: 'paraformer-local', localModel: 'mandarin' })
                     void downloadModel('paraformer')
                   },
-                }, downloading === 'paraformer' ? '下载中 ' + String(percent) + '%' : '下载'),
+                }, downloadingKind === 'paraformer' ? '下载中 ' + String(downloadingPercent) + '%' : '下载'),
             )
             : null,
           transcribeMode === 'local'
@@ -4625,14 +4643,14 @@ nav[aria-label="Global panels"] > button > span:last-child{
                 : h('button', {
                   type: 'button',
                   className: 'dsm-btn dsm-btn--sm dsm-btn--primary',
-                  disabled: downloading !== '',
+                  disabled: downloadingKind !== '',
                   onClick: (event) => {
                     // 直接下载并切到粤语：装完列表里就是「已安装」，不用再手动切一次。
                     event.stopPropagation()
                     updateTranscribe({ provider: 'paraformer-local', localModel: 'cantonese' })
                     void downloadModel('cantonese')
                   },
-                }, downloading === 'cantonese' ? '下载中 ' + String(percent) + '%' : '下载'),
+                }, downloadingKind === 'cantonese' ? '下载中 ' + String(downloadingPercent) + '%' : '下载'),
             )
             : null,
           transcribeMode === 'local' ? h('div', { className: 'dsm-set-models' },
@@ -4664,7 +4682,7 @@ nav[aria-label="Global panels"] > button > span:last-child{
                     h('button', {
                       type: 'button',
                       className: 'dsm-btn dsm-btn--sm',
-                      disabled: downloading !== '',
+                      disabled: downloadingKind !== '',
                       onClick: () => { void downloadModel(kind, true) },
                     }, '重装'),
                     h('button', {
@@ -4676,9 +4694,9 @@ nav[aria-label="Global panels"] > button > span:last-child{
                   : h('button', {
                     type: 'button',
                     className: 'dsm-btn dsm-btn--sm dsm-btn--primary',
-                    disabled: downloading !== '',
+                    disabled: downloadingKind !== '',
                     onClick: () => { void downloadModel(kind) },
-                  }, downloading === kind ? '下载中 ' + String(percent) + '%' : '下载')),
+                  }, downloadingKind === kind ? '下载中 ' + String(downloadingPercent) + '%' : '下载')),
             )),
           )
             : null,
