@@ -2341,6 +2341,12 @@ export function registerRoutes(ctx, deps) {
         }
         if (segments.length === 3 && segments[2] === 'download' && method === 'POST') {
           const kind = String(segments[1])
+          // 旧版宿主不认识新增的模型类型（例如粤语 cantonese）：直接报错，
+          // 否则前端会显示「下载中 0%」、随后因为状态里没有任务而复位，用户以为下载坏了。
+          const known = manager.status().assets
+          if (known === null || typeof known !== 'object' || known[kind] === undefined) {
+            throw new Error('当前桌面端还运行着旧版插件，不认识「' + kind + '」这个模型类型。请完全退出 DSH 桌面端再打开，然后重试下载。')
+          }
           // 大模型下载耗时几分钟：立刻返回，进度由 GET /models/status 轮询。
           void manager.download(kind).then((result) => {
             // 模型文件变了：清掉已加载的识别器，下次识别按新文件重建。

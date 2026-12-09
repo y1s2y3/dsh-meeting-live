@@ -4153,10 +4153,12 @@ nav[aria-label="Global panels"] > button > span:last-child{
               return
             }
             downloadMissRef.current += 1
-            if (downloadMissRef.current >= 3) {
+            // 从「点下载」到宿主上报下载任务有一小段延迟；这里等约 30 秒仍没看到任务才判失败，
+            // 不再像以前那样 4.5 秒就静默复位成「下载」按钮。
+            if (downloadMissRef.current >= 20) {
               downloadMissRef.current = 0
               setDownloading('')
-              setError('模型下载中断（网络到模型源不稳定），可点「下载/重装」再试一次')
+              setError('下载没有真正启动：可能是桌面端还没重启（宿主仍是旧版本），或模型源不可达。请完全退出 DSH 桌面端再打开后重试。')
               void loadSettings().catch(() => {})
             }
           }).catch(() => {})
