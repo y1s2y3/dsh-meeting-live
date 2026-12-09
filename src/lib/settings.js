@@ -27,6 +27,11 @@ export const CLOUD_PROVIDERS = {
 export const DEFAULT_SETTINGS = {
   transcribe: {
     provider: 'paraformer-local',
+    /**
+     * 本地识别语言：'mandarin'（Paraformer-zh，默认）或 'cantonese'（Conformer-Yue）。
+     * 只影响本地模型；云端引擎按各自的语种参数走。
+     */
+    localModel: 'mandarin',
     cloud: {
       iflytek: { appId: '', apiKey: '', apiSecret: '' },
       tencent: { secretId: '', secretKey: '', region: 'ap-shanghai', engine: '16k_zh' },
@@ -215,6 +220,8 @@ export function normalizeSettings(raw, base = DEFAULT_SETTINGS) {
   return {
     transcribe: {
       provider,
+      // 本地识别语言：只认 mandarin / cantonese，旧配置（没有该字段）默认普通话。
+      localModel: transcribe.localModel === 'cantonese' ? 'cantonese' : 'mandarin',
       cloud: normalizeCloud(transcribe.cloud === undefined ? baseTranscribe.cloud : transcribe.cloud),
     },
     summary: {

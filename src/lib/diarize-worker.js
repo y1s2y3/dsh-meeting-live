@@ -83,6 +83,8 @@ async function main() {
   try {
     const engine = createParaformerEngine({
       models: args.models ?? {},
+      // 切句模式要逐回合识别：语言必须跟宿主设置一致，否则粤语会议会被普通话模型识别。
+      language: args.language === 'cantonese' ? 'cantonese' : 'mandarin',
       logger: { info: (message) => console.log('[worker] ' + String(message)), warn: (message) => console.log('[worker] ' + String(message)) },
     })
     if (engine.diarizationAvailable() !== true) throw new Error('说话人分离模型未就绪：请到设置 → 模型配置里下载 pyannote 分段与 cam++ 声纹模型')

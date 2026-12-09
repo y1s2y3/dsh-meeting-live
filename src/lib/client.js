@@ -97,8 +97,11 @@ window.__ModuleLoader__.load({
       'cloud-tencent': '云端 · 腾讯云',
       'cloud-aliyun': '云端 · 阿里云',
     }
-    function transcribeEngineLabel(provider) {
-      return TRANSCRIBE_ENGINE_LABELS[provider] ?? '本地 · Paraformer-zh'
+    function transcribeEngineLabel(provider, localModel) {
+      if (provider === 'paraformer-local') {
+        return localModel === 'cantonese' ? '本地 · 粤语（Conformer-Yue）' : '本地 · 普通话（Paraformer-zh）'
+      }
+      return TRANSCRIBE_ENGINE_LABELS[provider] ?? '本地 · 普通话（Paraformer-zh）'
     }
     const RISK_LABELS = { high: '高风险', medium: '待确认', low: '提示' }
     const PHASE_LABELS = {
@@ -3804,9 +3807,9 @@ nav[aria-label="Global panels"] > button > span:last-child{
                 h('span', { className: 'dsm-onboard-badge' + (modelReady ? ' dsm-onboard-badge--ok' : ' dsm-onboard-badge--warn') }, modelReady ? '已就绪' : '未就绪'),
               ),
               h('div', { className: 'dsm-onboard-text' },
-                '本地 Paraformer 模型免费、离线，首次使用需下载约 230MB；也可以填讯飞 / 腾讯云 / 阿里云的密钥走云端识别（远场更稳，但需要联网，音频会上传到对应厂商）。'),
+                '本地识别模型免费、离线：普通话（Paraformer-zh，约 217MB）或粤语（Conformer-Yue，约 128MB）二选一即可，也可以两个都装；也支持讯飞 / 腾讯云 / 阿里云密钥走云端识别（远场更稳，但需要联网，音频会上传到对应厂商）。'),
               h('div', { className: 'dsm-onboard-hint' },
-                '在「模型配置」里可以直接下载本地模型；也可以展开「云端转写」填写密钥，两种方式都支持。'),
+                '在「模型配置」里下载本地模型（普通话 / 粤语至少下载一个）；也可以展开「云端转写」填写密钥，两种方式都支持。'),
               h('div', { className: 'dsm-onboard-actions' },
                 h('button', { type: 'button', className: 'dsm-btn dsm-btn--primary', onClick: openSettings }, modelReady ? '查看模型配置' : '去下载 / 配置模型'),
               ),
@@ -4517,6 +4520,10 @@ nav[aria-label="Global panels"] > button > span:last-child{
         : '跟随 DSH 默认模型（' + String(defaultModel.model) + '）'
       const summaryMode = localSummaryMode ?? (settings.summary.mode === 'custom' ? 'custom' : 'dsh')
       const modelReady = (kind) => modelsState?.assets?.[kind]?.ready === true
+      // 本地识别语言：普通话（Paraformer-zh）/ 粤语（Conformer-Yue），默认普通话。
+      const localModel = settings.transcribe.localModel === 'cantonese' ? 'cantonese' : 'mandarin'
+      // 两个识别模型「至少下载一个」即可启用本地转写。
+      const asrModelReady = modelReady('paraformer') || modelReady('cantonese')
       const downloadingState = modelsState?.downloading ?? null
       const percent = typeof downloadingState?.percent === 'number' ? downloadingState.percent : 0
 
@@ -4553,7 +4560,7 @@ nav[aria-label="Global panels"] > button > span:last-child{
           h('div', { className: 'dsm-set-section-head' },
             h('span', { className: 'dsm-set-section-title' }, '语音转写模型'),
             h('span', { className: 'dsm-set-section-desc' }, '把会议音频转成文字；本地模型离线运行，云端模型需联网与凭据。'),
-            h('span', { className: 'dsm-set-badge dsm-set-badge--ok', title: '当前录音/导入会使用这个转写引擎' }, '当前使用：' + transcribeEngineLabel(transcribeProvider)),
+            h('span', { className: 'dsm-set-badge dsm-set-badge--ok', title: '当前录音/导入会使用这个转写引擎' }, '当前使用：' + transcribeEngineLabel(transcribeProvider, localModel)),
           ),
           h('div', { className: 'dsm-set-tabs' },
             h('button', {
@@ -4575,20 +4582,32 @@ nav[aria-label="Global panels"] > button > span:last-child{
           ),
           transcribeMode === 'local'
             ? radioRow(
-              transcribeProvider === 'paraformer-local',
-              () => { if (transcribeProvider !== 'paraformer-local') updateTranscribe({ provider: 'paraformer-local' }) },
-              'Paraformer-zh（本地，支持说话人分离）',
+              transcribeProvider === 'paraformer-local' && localModel === 'mandarin',
+              () => { updateTranscribe({ provider: 'paraformer-local', localModel: 'mandarin' }) },
+              'Paraformer-zh（普通话，本地）',
               '中文长句与专业词更稳；配合 pyannote + cam++ 可输出 S1/S2 真说话人，音频不出本机',
-              modelReady('paraformer') && modelReady('segmentation') && modelReady('campplus')
+              modelReady('paraformer')
+                ? h('span', { className: 'dsm-set-badge dsm-set-badge--ok' }, '已就绪')
+                : h('span', { className: 'dsm-set-badge' }, '未下载'),
+            )
+            : null,
+          transcribeMode === 'local'
+            ? radioRow(
+              transcribeProvider === 'paraformer-local' && localModel === 'cantonese',
+              () => { updateTranscribe({ provider: 'paraformer-local', localModel: 'cantonese' }) },
+              'Conformer-Yue（粤语，本地）',
+              'WenetSpeech-Yue 训练的粤语模型，中粤英混说更稳；同样支持说话人分离，音频不出本机',
+              modelReady('cantonese')
                 ? h('span', { className: 'dsm-set-badge dsm-set-badge--ok' }, '已就绪')
                 : h('span', { className: 'dsm-set-badge' }, '未下载'),
             )
             : null,
           transcribeMode === 'local' ? h('div', { className: 'dsm-set-models' },
             ...[
-              ['paraformer', '识别模型 Paraformer-zh', '约 217 MB'],
-              ['segmentation', '说话人分段（pyannote）', '约 1 MB'],
-              ['campplus', '说话人声纹（cam++）', '约 27 MB'],
+              ['paraformer', '识别模型 Paraformer-zh（普通话）', '约 217 MB'],
+              ['cantonese', '识别模型 Conformer-Yue（粤语）', '约 128 MB'],
+              ['segmentation', '说话人分段（pyannote，可选）', '约 1 MB'],
+              ['campplus', '说话人声纹（cam++，可选）', '约 27 MB'],
             ].map(([kind, title, size]) => h(
               'div',
               { key: 'model-' + kind, className: 'dsm-set-model-row' },
@@ -4622,7 +4641,9 @@ nav[aria-label="Global panels"] > button > span:last-child{
           )
             : null,
           transcribeMode === 'local'
-            ? h('div', { className: 'dsm-hint' }, '真说话人分离已默认开启：三个模型就绪后，录音结束会自动输出 S1/S2 与时间轴。')
+            ? h('div', { className: 'dsm-hint' }, asrModelReady
+              ? '普通话 / 粤语识别模型至少下载一个即可开始转写；说话人分段与声纹模型可选，装了才会自动输出 S1/S2。'
+              : '还没有可用的本地识别模型：请至少下载「普通话 Paraformer-zh」或「粤语 Conformer-Yue」中的一个。')
             : null,
           transcribeMode === 'cloud'
             ? h(
@@ -4662,7 +4683,7 @@ nav[aria-label="Global panels"] > button > span:last-child{
                   ? h('span', { className: 'dsm-set-badge dsm-set-badge--ok' }, '已填写凭据')
                   : h('span', { className: 'dsm-set-badge' }, '未填写凭据'),
               ),
-              h('div', { className: 'dsm-hint' }, '当前转写引擎：' + transcribeEngineLabel(transcribeProvider)),
+              h('div', { className: 'dsm-hint' }, '当前转写引擎：' + transcribeEngineLabel(transcribeProvider, localModel)),
               cloudTab === 'tencent'
                 ? h('div', { className: 'dsm-hint' }, '腾讯云一句话识别接入开发中：凭据可以先填，但暂时不能设为转写引擎，录音/导入仍走上面显示的引擎。')
                 : null,
@@ -5014,6 +5035,7 @@ nav[aria-label="Global panels"] > button > span:last-child{
             placeholder: 'C:\\Users\\me\\Videos\\TencentMeeting\nC:\\Users\\me\\Documents\\会议录音',
           })),
           h('div', { className: 'dsm-hint' }, '支持 audio / video / txt / md / docx；新文件在下一次扫描时导入。腾讯会议的 mp4/m4a 录制在 Windows 上需要 ffmpeg（winget 装过会自动识别）。'),
+          h('div', { className: 'dsm-hint' }, '自动转写会跟随「模型配置」里选的本地识别语言（普通话 / 粤语）。'),
         ),
         available
           ? h('div', { className: 'dsm-set-grid dsm-set-grid--cards' },
@@ -5050,7 +5072,7 @@ nav[aria-label="Global panels"] > button > span:last-child{
 
       const feedbackFaqs = [
         ['在会议室里开会，需要连接收音设备吗？', '需要。笔记本内置麦克风在 3 人以上、离麦超过 2 米时基本不可用：① 首选 USB 全向会议麦克风，放桌子中央；② 会议室已有会议系统的，从调音台 / 会议主机 line-out 接到电脑的 line-in 或 USB 声卡；③ 临时没条件，可把手机放桌面中央录音，会后用「录音转写」导入。接好后到「实时录音」弹窗选中这个设备，点「检测」确认说话时电平条超过 1/3；外接麦建议在 Windows 声音设置里关掉「音频增强 / 回声消除」，并开启「整段重转写」与「转写纠错」。'],
-        ['转写没反应 / 一直不出字？', '先到「模型配置」确认转写引擎已就绪：本地模型下载完成后才能识别；云转写需要先填好对应厂商的密钥。'],
+        ['转写没反应 / 一直不出字？', '先到「模型配置」确认转写引擎已就绪：本地模型（普通话或粤语，至少下载一个）完成后才能识别；云转写需要先填好对应厂商的密钥。'],
         ['「写入待办」按钮是灰的？', '需要安装并启用 dsh-memory-evolve 插件（它与 dtodo 共用同一份待办存储）。'],
         ['腾讯会议录完，没有自动识别？', '到「自动识别」确认腾讯会议录制目录已选中（Windows 默认在 文档\\TencentMeeting）；只自动导入 14 天内生成的新录制，旧文件请用「录音转写」手动导入。'],
         ['想看某场会议的完整纪要和原文？', '在会议详情页可以展开原文、导出 HTML / Markdown；也可以在对话里让我读会议记录。'],
@@ -6099,7 +6121,7 @@ nav[aria-label="Global panels"] > button > span:last-child{
                 : '打开麦克风边说边出字，关闭弹窗后仍在后台录音'),
             ),
           ),
-          h('div', { key: 'engine', className: 'dsm-hint' }, '本次转写引擎：' + transcribeEngineLabel(state.data?.settings?.transcribe?.provider)),
+          h('div', { key: 'engine', className: 'dsm-hint' }, '本次转写引擎：' + transcribeEngineLabel(state.data?.settings?.transcribe?.provider, state.data?.settings?.transcribe?.localModel)),
           h('div', { key: 'consent', className: 'dsm-hint' }, '录音 / 录屏前请先告知参会人并取得同意；涉密会议请只用本地模型，不要切到云端转写。'),
                     tab === 'record'
             ? h(
@@ -8108,7 +8130,7 @@ nav[aria-label="Global panels"] > button > span:last-child{
             h('div', { className: 'dsm-entry-title' }, '实时录音/录屏'),
             h('div', { className: 'dsm-entry-text' }, speechAvailable
               ? '边说边出字，约 6–10 秒延迟，可后台录音'
-              : '语音识别服务未就绪，可先在顶部预加载，或改用文本导入'),
+              : '宿主语音识别服务未就绪（与插件的本地模型无关）：可先在顶部预加载，或改用文本导入；本地转写请到「设置 → 模型配置」确认模型已下载。'),
           ),
           h(
             'button',
@@ -8147,9 +8169,10 @@ nav[aria-label="Global panels"] > button > span:last-child{
       if (!speechUsable(speech)) {
         return h('span', {
           className: 'dsm-chip dsm-chip--warn',
-          title: typeof speech?.hint === 'string' && speech.hint !== ''
+          title: (typeof speech?.hint === 'string' && speech.hint !== ''
             ? speech.hint
-            : (typeof speech?.error === 'string' ? speech.error : '本机未配置语音识别服务'),
+            : (typeof speech?.error === 'string' ? speech.error : '本机未配置语音识别服务'))
+            + '（这里指宿主自带的语音识别服务；插件的本地转写模型在「设置 → 模型配置」，与此提示无关）',
         }, '语音识别：不可用')
       }
       const phase = provider?.phase ?? 'unprepared'
@@ -8989,7 +9012,7 @@ nav[aria-label="Global panels"] > button > span:last-child{
           }
           if (live.status === 'done' || live.status === 'error') clearLiveRecording()
           if (!speechAvailable) {
-            notify('warn', '语音识别不可用', '本机语音识别服务未就绪，请改用「导入纪要」的文本方式')
+            notify('warn', '语音识别不可用', '宿主语音识别服务未就绪（与插件的本地模型无关），请改用「导入纪要」的文本方式')
             return
           }
           setDialog('record')

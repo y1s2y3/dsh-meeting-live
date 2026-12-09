@@ -622,8 +622,14 @@ async function transcribeWavBytes({ deps, store, bytes, language, providerId, lo
   const transcribeSettings = store.settings.transcribe
   const engine = transcribeSettings.provider
   try {
-    if (engine === 'paraformer-local' && deps.paraformer !== undefined && deps.paraformer !== null && deps.paraformer.available() === true) {
-      return await deps.paraformer.transcribeWav(bytes)
+    if (engine === 'paraformer-local' && deps.paraformer !== undefined && deps.paraformer !== null) {
+      // 按设置切到对应语言的识别器（普通话 Paraformer / 粤语 Conformer-Yue），再确认模型就绪。
+      if (typeof deps.paraformer.setLanguage === 'function') {
+        deps.paraformer.setLanguage(transcribeSettings.localModel === 'cantonese' ? 'cantonese' : 'mandarin')
+      }
+      if (deps.paraformer.available() === true) {
+        return await deps.paraformer.transcribeWav(bytes)
+      }
     }
     if (engine.startsWith('cloud-') === true) {
       const cloudKey = engine.replace('cloud-', '')
@@ -1349,6 +1355,10 @@ async function preprocessAudioWithFfmpeg(inputPath, logger) {
 async function runRetranscribeJob({ deps, store, meetingId, audioPath, logger }) {
   const job = retranscribeJobs.get(meetingId)
   if (job === undefined) return
+  // 按设置切到对应语言的识别器，保证重转写与录音转写用同一个模型。
+  if (typeof deps.paraformer?.setLanguage === 'function') {
+    deps.paraformer.setLanguage(store.settings.transcribe.localModel === 'cantonese' ? 'cantonese' : 'mandarin')
+  }
   let preprocessedPath = null
   try {
     // 音频预处理（可选）：音量归一化 + 高通滤波，改善远场/小声录音
@@ -1516,7 +1526,7 @@ export async function applyTurnLines({ store, meetingId, lines, speakers, job, l
  * @param options - `{ audioPath, models, numClusters, splitTurns, job, logger, meetingId }`。
  * @returns 子进程写出的结果 `{ ok, speakers, lines, quality, speakerEmbeddings }`。
  */
-async function runDiarizeWorkerOnce({ audioPath, models, numClusters, splitTurns, job, logger, meetingId }) {
+async function runDiarizeWorkerOnce({ audioPath, models, language = 'mandarin', numClusters, splitTurns, job, logger, meetingId }) {
   const outputPath = join(tmpdir(), 'dsh-diarize-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.json')
   const argsPath = outputPath + '.args.json'
   let child = null
@@ -1525,6 +1535,7 @@ async function runDiarizeWorkerOnce({ audioPath, models, numClusters, splitTurns
     await writeFile(argsPath, JSON.stringify({
       audioPath,
       models,
+      language: language === 'cantonese' ? 'cantonese' : 'mandarin',
       numClusters: Number(numClusters) > 0 ? Math.round(Number(numClusters)) : 0,
       outputPath,
       splitTurns,
@@ -1662,6 +1673,8 @@ async function runDiarizeJob({ deps, store, meetingId, audioPath, logger, speake
       }
     }
     const models = deps.modelManager?.paths?.() ?? {}
+    // 切句模式会逐回合重识别，必须和当前本地识别语言一致（普通话 / 粤语）。
+    const localModel = store.settings.transcribe.localModel === 'cantonese' ? 'cantonese' : 'mandarin'
     const requestedClusters = Number(speakers) > 0 ? Math.round(Number(speakers)) : 0
     const autoSpeakers = requestedClusters === 0 && !splitTurns
       && store.settings?.diarizeAutoSpeakers !== false
@@ -1675,6 +1688,7 @@ async function runDiarizeJob({ deps, store, meetingId, audioPath, logger, speake
     let parsed = await runDiarizeWorkerOnce({
       audioPath,
       models,
+      language: localModel,
       numClusters: usedClusters > 0 ? usedClusters : requestedClusters,
       splitTurns,
       job,
@@ -1689,7 +1703,7 @@ async function runDiarizeJob({ deps, store, meetingId, audioPath, logger, speake
       logger?.warn?.('meeting-minutes: diarize auto over-segmented (' + String(firstSpeakers) + ' speakers); retrying with 6 clusters')
       job.stage = 'diarizing 6 人（自动结果异常，重试）'
       try {
-        const retry = await runDiarizeWorkerOnce({ audioPath, models, numClusters: 6, splitTurns, job, logger, meetingId })
+        const retry = await runDiarizeWorkerOnce({ audioPath, models, language: localModel, numClusters: 6, splitTurns, job, logger, meetingId })
         const retrySpeakers = Number(retry?.speakers) || 0
         if (retrySpeakers > 0 && retrySpeakers <= DIARIZE_WARN_SPEAKERS) {
           parsed = retry
@@ -1712,7 +1726,7 @@ async function runDiarizeJob({ deps, store, meetingId, audioPath, logger, speake
         if (job.status === 'cancelled') break
         job.stage = 'diarizing ' + String(forced) + ' 人'
         try {
-          const candidate = await runDiarizeWorkerOnce({ audioPath, models, numClusters: forced, splitTurns, job, logger, meetingId })
+          const candidate = await runDiarizeWorkerOnce({ audioPath, models, language: localModel, numClusters: forced, splitTurns, job, logger, meetingId })
           if (candidate.quality !== null && candidate.quality !== undefined) candidates.push({ parsed: candidate, numClusters: forced })
         } catch (error) {
           logger?.warn?.('meeting-minutes: diarize auto candidate failed (' + String(forced) + '): ' + String(error instanceof Error ? error.message : error))
@@ -1854,8 +1868,16 @@ export async function buildState(deps) {
   ])
   const settingsNow = store.settings
   const transcribeProvider = settingsNow.transcribe.provider
+  const localLanguages = deps.paraformer !== undefined && deps.paraformer !== null && typeof deps.paraformer.languagesReady === 'function'
+    ? deps.paraformer.languagesReady()
+    : { mandarin: false, cantonese: false }
+  const localModel = settingsNow.transcribe.localModel === 'cantonese' ? 'cantonese' : 'mandarin'
+  // 本地转写只要「普通话 / 粤语」任一识别模型就绪即可（至少下载一个即可用）。
+  const localReady = deps.paraformer !== undefined && deps.paraformer !== null
+    ? (typeof deps.paraformer.anyAvailable === 'function' ? deps.paraformer.anyAvailable() : deps.paraformer.available() === true)
+    : false
   const transcribeReady = transcribeProvider === 'paraformer-local'
-    ? (deps.paraformer !== undefined && deps.paraformer !== null && deps.paraformer.available() === true)
+    ? localReady
     : (transcribeProvider.startsWith('cloud-') ? true : speech.available === true)
   const diarizationReady = deps.paraformer !== undefined && deps.paraformer !== null
     ? deps.paraformer.diarizationAvailable()
@@ -1923,6 +1945,10 @@ export async function buildState(deps) {
       ready: transcribeReady === true,
       diarizationReady: diarizationReady === true,
       correctTranscript: settingsNow.correctTranscript === true,
+      // 本地识别：当前语言 + 两种语言各自的模型是否就绪（前端据此提示「至少下载一个」）
+      localModel,
+      localLanguages,
+      localReady,
     },
     // 宿主能否找到 ffmpeg：录屏 / 非 WAV 音视频转码依赖它，首次引导据此提示安装
     screen: {
@@ -2148,8 +2174,12 @@ export function registerRoutes(ctx, deps) {
         const modelsState = deps.modelManager !== undefined && deps.modelManager !== null
           ? deps.modelManager.status()
           : null
+        const localLanguages = deps.paraformer !== undefined && deps.paraformer !== null && typeof deps.paraformer.languagesReady === 'function'
+          ? deps.paraformer.languagesReady()
+          : { mandarin: false, cantonese: false }
+        const localModel = settings.transcribe.localModel === 'cantonese' ? 'cantonese' : 'mandarin'
         const paraformerReady = deps.paraformer !== undefined && deps.paraformer !== null
-          ? deps.paraformer.available()
+          ? (typeof deps.paraformer.anyAvailable === 'function' ? deps.paraformer.anyAvailable() : deps.paraformer.available() === true)
           : false
         const diarizationReady = deps.paraformer !== undefined && deps.paraformer !== null
           ? deps.paraformer.diarizationAvailable()
@@ -2166,6 +2196,8 @@ export function registerRoutes(ctx, deps) {
           modelsState,
           paraformerReady,
           diarizationReady,
+          localModel,
+          localLanguages,
         })
         return
       }
@@ -2311,6 +2343,8 @@ export function registerRoutes(ctx, deps) {
           const kind = String(segments[1])
           // 大模型下载耗时几分钟：立刻返回，进度由 GET /models/status 轮询。
           void manager.download(kind).then((result) => {
+            // 模型文件变了：清掉已加载的识别器，下次识别按新文件重建。
+            if (typeof deps.paraformer?.reset === 'function') deps.paraformer.reset()
             if (result.ok !== true) logger?.warn?.('meeting-minutes: model download failed: ' + String(result.error ?? ''))
           }).catch((error) => {
             logger?.warn?.('meeting-minutes: model download crashed: ' + (error instanceof Error ? error.message : String(error)))
@@ -2322,6 +2356,7 @@ export function registerRoutes(ctx, deps) {
           const kind = String(segments[1])
           const result = await manager.remove(kind)
           if (result.ok !== true) throw new Error(result.error ?? '删除失败')
+          if (typeof deps.paraformer?.reset === 'function') deps.paraformer.reset()
           sendJson(res, 200, { ok: true, state: manager.status() })
           return
         }
@@ -2698,9 +2733,15 @@ export function registerRoutes(ctx, deps) {
         const audio = (Array.isArray(meeting.media) ? meeting.media : [])
           .find((item) => item && item.kind === 'audio' && typeof item.path === 'string' && existsSync(item.path))
         if (audio === undefined) throw new Error('这场会议没有可用的录音文件，无法整段重转写')
-        if (deps.paraformer === undefined || deps.paraformer === null || typeof deps.paraformer.transcribeWav !== 'function'
-          || deps.paraformer.available?.() !== true) {
-          throw new Error('本地 Paraformer 模型未就绪，无法整段重转写')
+        if (deps.paraformer === undefined || deps.paraformer === null || typeof deps.paraformer.transcribeWav !== 'function') {
+          throw new Error('本地识别模型未就绪，无法整段重转写')
+        }
+        // 重转写按当前设置的语言选识别器（普通话 Paraformer / 粤语 Conformer-Yue）。
+        if (typeof deps.paraformer.setLanguage === 'function') {
+          deps.paraformer.setLanguage(store.settings.transcribe.localModel === 'cantonese' ? 'cantonese' : 'mandarin')
+        }
+        if (deps.paraformer.available?.() !== true) {
+          throw new Error('本地识别模型未就绪（当前语言的模型还没下载），无法整段重转写')
         }
         const running = retranscribeJobs.get(id)
         if (running !== undefined && running.status === 'running') {

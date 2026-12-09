@@ -529,7 +529,9 @@ export function createAutoIngest(options) {
       if (isFresh) return null
 
       if (kind === 'audio') {
-        const result = await asr.transcribeFile(path, { language: 'zh' })
+        // 自动转写跟随设置里的本地识别语言：粤语模式用 yue 提示，否则普通话。
+        const languageHint = store.settings?.transcribe?.localModel === 'cantonese' ? 'yue' : 'zh'
+        const result = await asr.transcribeFile(path, { language: languageHint })
         if (result.text.trim() === '') throw new Error('音频没有识别出文字')
         const notes = `${notePrefix}\n文件：${path}`
         return await storeIngested({

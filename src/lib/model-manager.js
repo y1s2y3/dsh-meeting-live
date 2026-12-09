@@ -59,11 +59,24 @@ const ASSETS = {
     files: [
       { name: '3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx', url: 'https://hf-mirror.com/csukuangfj/speaker-embedding-models/resolve/main/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx', bytes: 28281139, sha256: 'e6af4d4c444f3dab01d991bb9b7d5af98eb979e329f6c8880a19d5553561ed25' }
     ]
+  },
+  cantonese: {
+    title: '粤语识别模型（Conformer-Yue）',
+    files: [
+      { name: 'model.int8.onnx', url: 'https://hf-mirror.com/csukuangfj/sherpa-onnx-wenetspeech-yue-u2pp-conformer-ctc-zh-en-cantonese-int8-2025-09-10/resolve/main/model.int8.onnx', bytes: 134698500, sha256: '201bfd9e12ec4ac9ee3b23c5e071d9fa2381a8b21df317e2e08a170d6f1f55d3' },
+      { name: 'tokens.txt', url: 'https://hf-mirror.com/csukuangfj/sherpa-onnx-wenetspeech-yue-u2pp-conformer-ctc-zh-en-cantonese-int8-2025-09-10/resolve/main/tokens.txt', bytes: 85361, sha256: 'c7750677a1183606d2fd6f16d792e06e70d9843dba8a0c6e23a9dec78e06977a' }
+    ]
   }
 }
 
-/** 允许下载的模型类型（固定顺序，供 UI 稳定遍历） */
-const KINDS = ['paraformer', 'segmentation', 'campplus']
+/**
+ * 允许下载的模型类型（固定顺序，供 UI 稳定遍历）。
+ *
+ * `paraformer`（普通话）与 `cantonese`（粤语）都是**语音识别模型**，
+ * 二者至少装一个才能启用本地转写；`segmentation` + `campplus` 只服务于
+ * 说话人分离，装了才做声纹分离，不装则自动跳过。
+ */
+const KINDS = ['paraformer', 'cantonese', 'segmentation', 'campplus']
 
 /** 递归冻结，防止调用方误改清单 */
 function deepFreeze(target) {

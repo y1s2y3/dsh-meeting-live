@@ -120,6 +120,9 @@ node package.mjs --name dsh-meeting-live-pro --version 1.2.0
 
 ## 主要改造记录
 
+**语音识别**
+- 新增「粤语本地转写」（v1.21.0）：本地模型可选普通话（Paraformer-zh）或粤语（Conformer-Yue，WenetSpeech-Yue 训练，约 135 MB）；两个识别模型至少下载一个即可启用本地转写，设置里一键切换；按说话人切句、整段重转写、监控目录自动转写都跟随所选语言。
+
 **功能移除**
 - 移除「周报汇总」（v1.20.0）：删掉工具栏「周报」按钮、生成弹窗、`POST /dsh-meeting/digest` 接口与对应的 prompt/自测；纪要风格里的「周会/例会」模板保留不动。
 

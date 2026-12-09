@@ -162,17 +162,69 @@ export function createParaformerEngine(options = {}) {
 
   const paraformerModel = models.paraformer?.model ?? ''
   const paraformerTokens = models.paraformer?.tokens ?? ''
+  // 粤语模型（Conformer-Yue，U2++ CTC）与普通话 Paraformer 二选一即可启用本地转写。
+  const cantoneseModel = models.cantonese?.model ?? ''
+  const cantoneseTokens = models.cantonese?.tokens ?? ''
   const segmentationModel = models.segmentation?.model ?? ''
   const campplusModel = models.campplus?.model ?? ''
 
-  /** 模型是否齐全。 */
-  function available() {
-    return existsSync(paraformerModel) && existsSync(paraformerTokens)
+  /** 识别语言展示名。 */
+  const LANGUAGE_TITLES = { mandarin: '普通话', cantonese: '粤语' }
+  /** 当前识别语言：'mandarin'（Paraformer-zh）或 'cantonese'（Conformer-Yue）。 */
+  let language = options.language === 'cantonese' ? 'cantonese' : 'mandarin'
+
+  /** 某语言对应的模型文件。 */
+  function modelPathsFor(target) {
+    return target === 'cantonese'
+      ? { model: cantoneseModel, tokens: cantoneseTokens }
+      : { model: paraformerModel, tokens: paraformerTokens }
   }
 
-  /** 说话人分离模型是否齐全。 */
+  /** 某语言的识别模型是否齐全。 */
+  function availableFor(target) {
+    const paths = modelPathsFor(target)
+    return paths.model !== '' && paths.tokens !== '' && existsSync(paths.model) && existsSync(paths.tokens)
+  }
+
+  /** 识别模型是否齐全（不传参数时看当前语言）。 */
+  function available(target) {
+    return availableFor(target === undefined ? language : target)
+  }
+
+  /** 普通话 / 粤语模型各自是否就绪。 */
+  function languagesReady() {
+    return { mandarin: availableFor('mandarin'), cantonese: availableFor('cantonese') }
+  }
+
+  /** 本地转写是否可用：普通话或粤语任一模型就绪即可。 */
+  function anyAvailable() {
+    const ready = languagesReady()
+    return ready.mandarin || ready.cantonese
+  }
+
+  /** 当前识别语言。 */
+  function getLanguage() {
+    return language
+  }
+
+  /** 切换识别语言；切换后旧识别器作废（下次识别时重建）。 */
+  function setLanguage(target) {
+    const next = target === 'cantonese' ? 'cantonese' : 'mandarin'
+    if (next === language) return language
+    language = next
+    recognizer = null
+    logger?.info?.(`meeting-minutes: 本地识别语言切换为${LANGUAGE_TITLES[next]}`)
+    return language
+  }
+
+  /** 清掉已加载的识别器：模型重装/卸载后必须调用，否则会继续用旧模型实例。 */
+  function reset() {
+    recognizer = null
+  }
+
+  /** 说话人分离模型是否齐全（与识别语言无关，cam++ 不区分语种）。 */
   function diarizationAvailable() {
-    return available() && existsSync(segmentationModel) && existsSync(campplusModel)
+    return anyAvailable() && existsSync(segmentationModel) && existsSync(campplusModel)
   }
 
   function ensureSherpa() {
@@ -251,19 +303,33 @@ export function createParaformerEngine(options = {}) {
 
   function ensureRecognizer() {
     if (recognizer !== null) return recognizer
-    if (!available()) throw new Error('Paraformer 模型还没下载：请到设置 → 模型配置里下载')
+    if (!availableFor(language)) {
+      throw new Error(`${LANGUAGE_TITLES[language]}识别模型还没下载：请到设置 → 模型配置里下载`)
+    }
     const lib = ensureSherpa()
-    recognizer = new lib.OfflineRecognizer({
-      featConfig: { sampleRate: 16000, featureDim: 80 },
-      modelConfig: {
-        paraformer: { model: paraformerModel },
-        tokens: paraformerTokens,
+    const paths = modelPathsFor(language)
+    // 普通话走 Paraformer，粤语走 Conformer-Yue（U2++ CTC）；两者用同一个
+    // OfflineRecognizer 接口，只是 modelConfig 里的架构字段不同。
+    const modelConfig = language === 'cantonese'
+      ? {
+        wenetCtc: { model: paths.model },
+        tokens: paths.tokens,
         numThreads: 2,
         provider: 'cpu',
         debug: 0,
-      },
+      }
+      : {
+        paraformer: { model: paths.model },
+        tokens: paths.tokens,
+        numThreads: 2,
+        provider: 'cpu',
+        debug: 0,
+      }
+    recognizer = new lib.OfflineRecognizer({
+      featConfig: { sampleRate: 16000, featureDim: 80 },
+      modelConfig,
     })
-    logger?.info?.('meeting-minutes: paraformer recognizer loaded')
+    logger?.info?.(`meeting-minutes: ${language === 'cantonese' ? 'conformer-yue' : 'paraformer'} recognizer loaded`)
     return recognizer
   }
 
@@ -416,6 +482,12 @@ export function createParaformerEngine(options = {}) {
 
   return {
     available,
+    availableFor,
+    languagesReady,
+    anyAvailable,
+    setLanguage,
+    getLanguage,
+    reset,
     diarizationAvailable,
     embeddingAvailable,
     computeEmbedding,

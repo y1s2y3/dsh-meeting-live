@@ -213,7 +213,7 @@ export function registerTools(ctx, deps) {
         title: { type: 'string', description: '会议标题（默认用文件名）' },
         date: { type: 'string', description: '会议日期，默认今天' },
         attendees: { type: 'array', items: { type: 'string' }, description: '参会人（可选）' },
-        language: { type: 'string', description: '识别语言提示，默认 zh' },
+        language: { type: 'string', description: '识别语言提示：zh（普通话，默认）/ yue（粤语）/ auto（自动判断）' },
       },
       required: ['audioPath'],
     },
