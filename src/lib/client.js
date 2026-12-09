@@ -4603,9 +4603,12 @@ nav[aria-label="Global panels"] > button > span:last-child{
             )
             : null,
           transcribeMode === 'local' ? h('div', { className: 'dsm-set-models' },
+            // 识别模型只展示当前选中的语言（普通话 / 粤语）：两个都列出来会让用户不知道当前用哪个、
+            // 也不知道该装哪个；切换上面的单选即可看到另一个。
             ...[
-              ['paraformer', '识别模型 Paraformer-zh（普通话）', '约 217 MB'],
-              ['cantonese', '识别模型 Conformer-Yue（粤语）', '约 128 MB'],
+              localModel === 'cantonese'
+                ? ['cantonese', '识别模型 Conformer-Yue（粤语）', '约 128 MB']
+                : ['paraformer', '识别模型 Paraformer-zh（普通话）', '约 217 MB'],
               ['segmentation', '说话人分段（pyannote，可选）', '约 1 MB'],
               ['campplus', '说话人声纹（cam++，可选）', '约 27 MB'],
             ].map(([kind, title, size]) => h(
