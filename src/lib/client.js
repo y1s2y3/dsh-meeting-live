@@ -172,7 +172,7 @@ button.dsm-chip:hover:not(:disabled){color:var(--dsw-alias-label-primary);border
 .dsm-modal .dsm-input:focus,.dsm-modal .dsm-textarea:focus{background:#FFFFFF}
 .dsm-modal .dsm-label{color:#64748B;font-weight:500}
 .dsm-filters{display:flex;gap:4px;flex-wrap:wrap}
-/* 全文搜索结果 / 周报输出 */
+/* 全文搜索结果 */
 .dsm-search-results{padding:2px 2px 8px;display:flex;flex-direction:column;gap:4px;max-height:calc(100vh - 320px);overflow:auto}
 .dsm-search-count{font-size:11px;color:#8A94A6;padding:4px 6px}
 .dsm-search-hit{display:flex;flex-direction:column;gap:2px;text-align:left;border:1px solid transparent;background:transparent;border-radius:8px;padding:7px 9px;cursor:pointer;font-family:inherit;width:100%}
@@ -181,7 +181,6 @@ button.dsm-chip:hover:not(:disabled){color:var(--dsw-alias-label-primary);border
 .dsm-search-hit-title{font-size:12.5px;font-weight:600;color:#0F172A;line-height:18px}
 .dsm-search-hit-meta{font-size:11px;color:#8A94A6}
 .dsm-search-hit-snippet{font-size:11.5px;color:#475569;line-height:17px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
-.dsm-digest-output{max-height:52vh;overflow:auto;border:1px solid #E3EAF5;background:#FBFDFF;border-radius:10px;padding:12px 14px;font-size:12.5px;line-height:20px;white-space:pre-wrap;word-break:break-word;margin-top:10px;color:#1E293B}
 .dsm-filter{border:1px solid transparent;background:transparent;color:var(--dsw-alias-label-secondary);border-radius:6px;padding:2px 7px;font-size:11px;line-height:17px;font-family:inherit;cursor:pointer}
 .dsm-filter:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
 .dsm-filter--active{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,transparent);color:var(--dsw-alias-brand-primary);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 34%,transparent)}
@@ -8175,82 +8174,6 @@ nav[aria-label="Global panels"] > button > span:last-child{
       }, `语音识别：${speechPhaseLabel(phase)}`)
     }
 
-    /** 周报汇总：把近 N 天的会议纪要交给模型汇总成 Markdown。 */
-    function DigestModal(props) {
-      const [days, setDays] = useState(7)
-      const [busy, setBusy] = useState(false)
-      const [markdown, setMarkdown] = useState('')
-      const [error, setError] = useState(null)
-      const generate = async () => {
-        if (busy) return
-        setBusy(true)
-        setError(null)
-        try {
-          const payload = await requestJson('/digest', { method: 'POST', body: { days } })
-          const text = typeof payload?.markdown === 'string' ? payload.markdown : ''
-          setMarkdown(text)
-          notifySuccess('周报已生成', '汇总了 ' + String(payload?.count ?? 0) + ' 场会议')
-        } catch (caught) {
-          setError(messageOf(caught))
-          notify('warn', '生成周报失败', messageOf(caught))
-        } finally {
-          setBusy(false)
-        }
-      }
-      const copy = async () => {
-        try {
-          await copyText(markdown)
-          notifySuccess('已复制周报', '可以直接粘贴到飞书/企微/邮件')
-        } catch (caught) {
-          reportError(caught, '复制失败')
-        }
-      }
-      const download = () => {
-        if (markdown === '') return
-        const now = new Date()
-        const stamp = now.getFullYear() + String(now.getMonth() + 1).padStart(2, '0') + String(now.getDate()).padStart(2, '0')
-        downloadTextFile('会议周报-' + stamp + '.md', markdown, 'text/markdown')
-      }
-      return h(Modal, {
-        title: '生成周报',
-        subtitle: '把一段时间内的会议纪要汇总成一份 Markdown 周报',
-        onClose: props.onClose,
-        wide: true,
-        footer: [
-          h('button', { key: 'close', type: 'button', className: 'dsm-btn', onClick: props.onClose }, '关闭'),
-          markdown !== ''
-            ? h('button', { key: 'download', type: 'button', className: 'dsm-btn', onClick: download }, '导出 Markdown')
-            : null,
-          markdown !== ''
-            ? h('button', { key: 'copy', type: 'button', className: 'dsm-btn', onClick: () => { void copy() } }, '复制')
-            : null,
-          h('button', {
-            key: 'generate',
-            type: 'button',
-            className: 'dsm-btn dsm-btn--primary',
-            disabled: busy,
-            onClick: () => { void generate() },
-          }, busy ? '生成中…' : '生成周报'),
-        ],
-      },
-      h('div', { className: 'dsm-set-grid' },
-        h(Field, { label: '时间范围' }, h(Select, {
-          value: String(days),
-          onChange: (value) => { setDays(Number(value) || 7); setMarkdown('') },
-          options: [
-            { value: '7', label: '近 7 天' },
-            { value: '30', label: '近 30 天' },
-            { value: '90', label: '近 90 天' },
-          ],
-        })),
-      ),
-      error !== null ? h('div', { className: 'dsm-inline-error' }, error) : null,
-      markdown === ''
-        ? h('div', { className: 'dsm-hint', style: { marginTop: 10 } }, '选择时间范围后点「生成周报」：会汇总该范围内所有已生成纪要的会议（结论、决策、风险、待办），交给总结模型写成周报。')
-        : h('pre', { className: 'dsm-digest-output' }, markdown),
-      )
-    }
-
     function Toolbar(props) {
       const { state, handlers } = props
       const refreshing = props.refreshing === true
@@ -8278,13 +8201,6 @@ nav[aria-label="Global panels"] > button > span:last-child{
           title: refreshing === true ? '正在刷新…' : '刷新（重新拉取会议列表与当前详情）',
           'aria-label': '刷新',
         }, refreshing === true ? h('span', { className: 'dsm-spin' }) : h(Icon, { name: 'refresh', size: 14 })),
-        h(ToolbarButton, {
-          icon: 'list',
-          iconSize: 14,
-          label: '周报',
-          onClick: handlers.digest,
-          title: '把近 7/30/90 天的会议纪要汇总成一份周报（Markdown）',
-        }),
         h(ToolbarButton, {
           icon: 'sliders',
           iconSize: 14,
@@ -9079,7 +8995,6 @@ nav[aria-label="Global panels"] > button > span:last-child{
           setDialog('record')
         },
         importText: () => setDialog('import'),
-        digest: () => setDialog('digest'),
         summarize: () => { void openSummarize(selected?.id, Boolean(selected?.summary)) },
         export: (format) => { void openExport(format) },
         delete: () => setDeleteOpen(true),
@@ -9231,9 +9146,6 @@ nav[aria-label="Global panels"] > button > span:last-child{
           : null,
         dialog === 'import'
           ? h(ImportTextModal, { meeting: selected, onClose: closeDialog })
-          : null,
-        dialog === 'digest'
-          ? h(DigestModal, { onClose: closeDialog })
           : null,
         dialog === 'auto'
           ? h(SettingsModal, {

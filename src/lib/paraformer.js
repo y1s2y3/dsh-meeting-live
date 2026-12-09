@@ -20,27 +20,55 @@ const SAMPLE_RATE = 16000
 
 /** 解析 sherpa-onnx-node：从 DSH 应用目录 require。 */
 function loadSherpa() {
-  const candidates = []
+  /** 候选应用目录（其下应有 node_modules/sherpa-onnx-node）。 */
+  const appDirs = []
+  const pushDir = (dir) => {
+    if (typeof dir !== 'string' || dir === '') return
+    const normalized = dir.replace(/[\\/]+$/, '')
+    if (normalized !== '' && !appDirs.includes(normalized)) appDirs.push(normalized)
+  }
   if (typeof process.resourcesPath === 'string' && process.resourcesPath !== '') {
-    candidates.push(join(process.resourcesPath, 'app', 'package.json'))
+    pushDir(join(process.resourcesPath, 'app'))
   }
   const localAppData = process.env.LOCALAPPDATA ?? ''
-  if (localAppData !== '') {
-    candidates.push(join(localAppData, 'Programs', 'DSH Desktop', 'resources', 'app', 'package.json'))
-  }
+  if (localAppData !== '') pushDir(join(localAppData, 'Programs', 'DSH Desktop', 'resources', 'app'))
+  const programFiles = process.env.ProgramFiles ?? ''
+  if (programFiles !== '') pushDir(join(programFiles, 'DSH Desktop', 'resources', 'app'))
   if (typeof process.execPath === 'string' && process.execPath !== '') {
-    candidates.push(join(dirname(process.execPath), 'resources', 'app', 'package.json'))
+    const exeDir = dirname(process.execPath)
+    pushDir(join(exeDir, 'resources', 'app'))
+    pushDir(exeDir)
   }
-  for (const anchor of candidates) {
-    if (!existsSync(anchor)) continue
+
+  // 记录每次失败的真实原因：旧实现把 require 异常整个吞掉，只能报一句
+  // 「没有找到本机语音引擎」，既无法判断是路径问题还是原生模块加载失败，
+  // 也没法让用户自己修。现在把错误文本带出来。
+  const failures = []
+  for (const appDir of appDirs) {
+    const packageDir = join(appDir, 'node_modules', 'sherpa-onnx-node')
+    if (!existsSync(packageDir)) continue
+    // ① 正常解析：从应用目录的 package.json 出发
     try {
-      const require = createRequire(anchor)
-      return require('sherpa-onnx-node')
-    } catch {
-      // 换下一个候选
+      return createRequire(join(appDir, 'package.json'))('sherpa-onnx-node')
+    } catch (error) {
+      failures.push(`解析包名失败（${appDir}）：${error?.message ?? String(error)}`)
+    }
+    // ② 兜底：直接 require 包入口文件，绕开 Node 的包解析规则
+    for (const entry of [join(packageDir, 'sherpa-onnx.js'), packageDir]) {
+      try {
+        return createRequire(join(appDir, 'package.json'))(entry)
+      } catch (error) {
+        failures.push(`直接加载失败（${entry}）：${error?.message ?? String(error)}`)
+      }
     }
   }
-  throw new Error('没有找到本机语音引擎（sherpa-onnx-node），无法使用 Paraformer 本地转写')
+
+  const tried = appDirs.length > 0 ? appDirs.join('；') : '（未找到桌面端安装目录）'
+  const detail = failures.length > 0 ? `\n尝试记录：${failures.slice(0, 4).join('\n')}` : ''
+  throw new Error(
+    '没有找到本机语音引擎（sherpa-onnx-node），无法使用 Paraformer 本地转写。' +
+    `已查找目录：${tried}。若桌面端刚升级或正在安装，完全退出并重启桌面端后重试。${detail}`,
+  )
 }
 
 /** 解析 16k 单声道 PCM16 WAV → Float32Array（[-1,1]）。 */
@@ -149,7 +177,13 @@ export function createParaformerEngine(options = {}) {
 
   function ensureSherpa() {
     if (sherpa !== null) return sherpa
-    sherpa = loadSherpa()
+    try {
+      sherpa = loadSherpa()
+    } catch (error) {
+      // 加载失败写进宿主日志，便于事后定位（UI 上只看到一句通用提示）。
+      logger?.warn?.(`meeting-minutes: 本地语音引擎加载失败：${error?.message ?? String(error)}`)
+      throw error
+    }
     return sherpa
   }
 

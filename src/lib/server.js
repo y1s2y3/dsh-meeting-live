@@ -2345,26 +2345,6 @@ export function registerRoutes(ctx, deps) {
         return
       }
 
-      if (segments.length === 1 && segments[0] === 'digest' && method === 'POST') {
-        const body = await readJsonBody(req)
-        const days = Math.max(1, Math.min(90, Math.round(Number(body.days) || 7)))
-        const since = new Date(Date.now() - days * 24 * 3600 * 1000)
-        const sinceDay = localDay(since)
-        const meetings = store.snapshot().meetings
-          .filter((item) => String(item.date ?? '') >= sinceDay || (item.updatedAt !== undefined && new Date(item.updatedAt) >= since))
-          .sort((left, right) => String(right.date ?? '').localeCompare(String(left.date ?? '')))
-          .slice(0, 30)
-        if (meetings.length === 0) throw new Error('所选时间范围内没有可汇总的会议')
-        const settingsNow = store.settings
-        const digest = await summarizer.generateDigest(meetings, {
-          selection: store.summaryModel,
-          custom: settingsNow.summary.mode === 'custom' ? settingsNow.summary.custom : null,
-          rangeLabel: '近 ' + String(days) + ' 天（' + sinceDay + ' 至今）',
-        })
-        sendJson(res, 200, { ok: true, markdown: digest.markdown, count: digest.count, days, rangeLabel: sinceDay })
-        return
-      }
-
       if (segments.length === 1 && segments[0] === 'search' && method === 'GET') {
         const query = String(url.searchParams.get('q') ?? '').trim()
         const limit = Math.max(1, Math.min(50, Math.round(Number(url.searchParams.get('limit')) || 20)))

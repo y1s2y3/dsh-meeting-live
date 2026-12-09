@@ -57,7 +57,7 @@ const ASSETS = {
   campplus: {
     title: '说话人声纹模型（cam++）',
     files: [
-      { name: '3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx', url: 'https://hf-mirror.com/csukuangfj/speaker-embedding-models/resolve/main/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx', bytes: 28281138, sha256: 'f682b514c05d947ee3fa91cd6ec6c5c7543479a128373fa29b1faedccd21fd11' }
+      { name: '3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx', url: 'https://hf-mirror.com/csukuangfj/speaker-embedding-models/resolve/main/3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx', bytes: 28281139, sha256: 'e6af4d4c444f3dab01d991bb9b7d5af98eb979e329f6c8880a19d5553561ed25' }
     ]
   }
 }
